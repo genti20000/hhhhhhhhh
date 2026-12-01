@@ -13,8 +13,11 @@ interface NewPhotoSpotlightOverlayProps {
 }
 
 /**
- * Full-screen 5-second spotlight takeover when a new guest photograph arrives on the wall.
- * Uses pure containment to preserve 100% of the photograph, faces, and aspect ratio.
+ * Full-screen 5-second spotlight takeover when a new photograph is captured & approved.
+ * - Background wall smoothly parts underneath.
+ * - Soft golden camera-flash reveal (never harsh strobe).
+ * - Displays "JUST CAPTURED" in gold typography.
+ * - Uses pure containment to preserve 100% of the photograph, faces, and aspect ratio.
  */
 export const NewPhotoSpotlightOverlay: React.FC<NewPhotoSpotlightOverlayProps> = ({
   submission,
@@ -27,27 +30,41 @@ export const NewPhotoSpotlightOverlay: React.FC<NewPhotoSpotlightOverlayProps> =
   return (
     <motion.div
       key={`new-spotlight-${submission.id}`}
-      initial={{ opacity: 0, scale: 1.03 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-      className="absolute inset-0 z-40 bg-[#0B0B0F] flex flex-col justify-between p-6 md:p-10 overflow-hidden"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+      className="absolute inset-0 z-40 bg-[#0B0B0F]/82 backdrop-blur-md flex flex-col justify-between p-6 md:p-10 overflow-hidden"
     >
       {/* Subtle architectural gold stage vignette */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(ellipse at 50% 45%, rgba(250, 204, 21, 0.08) 0%, rgba(11, 11, 15, 0) 68%)',
+            'radial-gradient(ellipse at 50% 45%, rgba(250, 204, 21, 0.12) 0%, rgba(11, 11, 15, 0) 68%)',
         }}
       />
 
-      {/* Top attribution bar (leaving right corner clear for persistent QR panel if top-right, or bottom-right clear) */}
-      <div className="relative z-10 flex items-center justify-between">
+      {/* Soft warm camera-flash reveal accent */}
+      <motion.div
+        key={`capture-flash-${submission.id}`}
+        initial={{ opacity: 0.32 }}
+        animate={{ opacity: 0 }}
+        transition={{ duration: 0.55, ease: 'easeOut' }}
+        className="absolute inset-0 bg-[#FEF08A] pointer-events-none"
+      />
+
+      {/* Top attribution bar with JUST CAPTURED gold typography */}
+      <motion.div
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        className="relative z-10 flex items-center justify-between"
+      >
         <div className="flex items-center gap-3">
-          <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#FACC15]" />
-          <span className="text-xs md:text-sm font-display font-extrabold tracking-[0.2em] uppercase text-[#FACC15]">
-            Just Added To The Wall
+          <span className="inline-block w-2 h-2 rounded-full bg-[#FACC15]" />
+          <span className="text-xs md:text-base font-display font-black tracking-[0.26em] uppercase text-[#FACC15]">
+            JUST CAPTURED
           </span>
           {showEventTitle && (
             <span className="text-xs md:text-sm font-medium text-zinc-400 hidden sm:inline">
@@ -55,7 +72,7 @@ export const NewPhotoSpotlightOverlay: React.FC<NewPhotoSpotlightOverlayProps> =
             </span>
           )}
         </div>
-      </div>
+      </motion.div>
 
       {/* Main Centered Uncropped Photograph + Caption */}
       <div
@@ -64,10 +81,11 @@ export const NewPhotoSpotlightOverlay: React.FC<NewPhotoSpotlightOverlayProps> =
         }`}
       >
         <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-          className={`relative flex items-center justify-center rounded-2xl overflow-hidden border border-[#FACC15]/50 shadow-[0_24px_80px_rgba(0,0,0,0.9)] bg-[#0B0B0F] min-h-0 ${
+          initial={{ opacity: 0, scale: 0.88, y: 26 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.94 }}
+          transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+          className={`relative flex items-center justify-center rounded-2xl overflow-hidden border-2 border-[#FACC15]/75 shadow-[0_28px_90px_rgba(0,0,0,0.95)] bg-[#0B0B0F] min-h-0 will-change-transform ${
             orientation === 'landscape'
               ? 'h-[66%] max-w-[82%]'
               : 'h-[86%] max-w-[54%]'
@@ -82,19 +100,19 @@ export const NewPhotoSpotlightOverlay: React.FC<NewPhotoSpotlightOverlayProps> =
           />
         </motion.div>
 
-        {/* Clean High-Contrast Editorial Caption (keeps bottom-right clear for QR) */}
+        {/* Clean High-Contrast Editorial Caption (keeps bottom-right clear for stationary QR) */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          initial={{ opacity: 0, x: 24 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.6, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
           className={`${
             orientation === 'landscape'
               ? 'text-center max-w-3xl'
               : 'text-left max-w-md md:pr-14'
           } space-y-2 shrink-0`}
         >
-          <div className="text-xs font-display font-bold uppercase tracking-[0.18em] text-[#FACC15]">
-            {submission.occasion.replace('_', ' ')}
+          <div className="text-xs font-display font-bold uppercase tracking-[0.22em] text-[#FACC15]">
+            JUST CAPTURED · {submission.occasion.replace('_', ' ')}
           </div>
           <h2 className="text-3xl md:text-6xl font-display font-black text-white tracking-tight leading-none">
             {submission.firstName}

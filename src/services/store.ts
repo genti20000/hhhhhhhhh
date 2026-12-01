@@ -24,6 +24,8 @@ export const DEFAULT_TV_WALL_SETTINGS: TVWallSettings = {
   layoutRotationSeconds: 18,
   photoDurationSeconds: 8,
   transitionSpeed: 'smooth',
+  animationIntensity: 'dynamic',
+  animationSequenceMode: 'auto',
   showEventTitle: true,
   isPaused: false
 };

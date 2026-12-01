@@ -70,7 +70,7 @@ export const WelcomeStageScreen: React.FC<WelcomeStageScreenProps> = ({
   }, []);
 
   const currentPromo = PROMO_ROTATION[promoIndex];
-  const qrSize = isPreview ? 102 : 204;
+  const qrSize = isPreview ? 98 : 216;
 
   return (
     <motion.section
@@ -266,7 +266,9 @@ export const WelcomeStageScreen: React.FC<WelcomeStageScreenProps> = ({
             isPreview ? 'text-[10px] mt-1.5' : 'text-sm md:text-lg mt-3.5'
           }`}
         >
-          Scan the QR code with your phone. Take a photo. Watch it appear live.
+          Scan the QR code with your phone.
+          <br />
+          Take a photo. Watch it appear live.
         </p>
       </div>
 

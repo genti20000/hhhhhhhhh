@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useSingShot, DEFAULT_TV_WALL_SETTINGS } from '../../services/store';
-import { TVWallLayout, TVWallTransitionSpeed } from '../../types';
+import {
+  TVWallAnimationIntensity,
+  TVWallAnimationSequence,
+  TVWallLayout,
+  TVWallTransitionSpeed,
+} from '../../types';
+import { ALL_ANIMATION_SEQUENCES } from '../../utils/animationEngine';
 import { TVDisplay } from '../tv/TVDisplay';
 import { QRCodeSVG } from 'qrcode.react';
 import { BRAND_COLOR_PRESETS, generateClubInitials, getContrastTextColor } from '../../utils/theme';
@@ -598,6 +604,80 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                 <div className="p-5 rounded-2xl bg-[#0B0B0F] border border-neutral-800 space-y-5">
                   <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#FACC15]">
                     <Sliders className="w-4 h-4" /> Timing & Appearance
+                  </div>
+
+                  {/* Animation Intensity */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-neutral-300">Animation Intensity</span>
+                      <span className="text-[11px] font-mono uppercase text-[#FACC15]">
+                        {tvWall.animationIntensity === 'party'
+                          ? 'Party Mode'
+                          : tvWall.animationIntensity}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'elegant', label: 'Elegant' },
+                          { id: 'dynamic', label: 'Dynamic' },
+                          { id: 'party', label: 'Party Mode' },
+                        ] as { id: TVWallAnimationIntensity; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            store.updateTVWallSettings({ animationIntensity: opt.id })
+                          }
+                          className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            tvWall.animationIntensity === opt.id
+                              ? 'bg-[#FACC15] text-[#0B0B0F] border-[#FACC15] font-extrabold'
+                              : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-neutral-400 leading-snug">
+                      {tvWall.animationIntensity === 'elegant' &&
+                        'Calm, gallery-paced movement favoring Cinematic Zoom, Magazine Reveal, and Floating Memories.'}
+                      {tvWall.animationIntensity === 'dynamic' &&
+                        'Balanced nightclub choreography rotating smoothly across all 12 animated sequences.'}
+                      {tvWall.animationIntensity === 'party' &&
+                        'High-energy springs and lively crowd visuals favoring Photo Explosion, Flying Photos, and Gravity Wall.'}
+                    </p>
+                  </div>
+
+                  {/* Live Animation Sequence */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-neutral-300">Animation Sequence</span>
+                      <span className="text-[11px] font-mono text-neutral-400 tabular-nums">
+                        {tvWall.animationSequenceMode && tvWall.animationSequenceMode !== 'auto'
+                          ? 'Pinned'
+                          : '12 Auto'}
+                      </span>
+                    </div>
+                    <select
+                      value={tvWall.animationSequenceMode || 'auto'}
+                      onChange={(e) => {
+                        const val = e.target.value as 'auto' | TVWallAnimationSequence;
+                        store.updateTVWallSettings({
+                          animationSequenceMode: val,
+                          ...(val !== 'auto' ? { layoutMode: 'auto' } : {}),
+                        });
+                      }}
+                      className="w-full px-3 py-2.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold text-white focus:outline-none focus:border-[#FACC15] cursor-pointer"
+                    >
+                      <option value="auto">Auto Choreography (Rotate 12 Sequences)</option>
+                      {ALL_ANIMATION_SEQUENCES.map((seq) => (
+                        <option key={seq.id} value={seq.id}>
+                          {seq.label} (min {seq.minPhotos} {seq.minPhotos === 1 ? 'photo' : 'photos'})
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   {/* Transition Speed */}

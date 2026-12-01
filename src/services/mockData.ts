@@ -81,6 +81,8 @@ export const initialEvent: SingShotEvent = {
       layoutRotationSeconds: 18,
       photoDurationSeconds: 8,
       transitionSpeed: 'smooth',
+      animationIntensity: 'dynamic',
+      animationSequenceMode: 'auto',
       showEventTitle: true,
       isPaused: false
     }

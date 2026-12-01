@@ -115,6 +115,22 @@ export type TVWallLayout = 'mosaic' | 'spotlight' | 'polaroid' | 'cinema' | 'mag
 
 export type TVWallTransitionSpeed = 'fast' | 'smooth' | 'cinematic';
 
+export type TVWallAnimationIntensity = 'elegant' | 'dynamic' | 'party';
+
+export type TVWallAnimationSequence =
+  | 'flying'
+  | 'cinematic_zoom'
+  | 'carousel_3d'
+  | 'photo_explosion'
+  | 'gravity_wall'
+  | 'infinite_gallery'
+  | 'polaroid_rain'
+  | 'paparazzi_flash'
+  | 'magazine_reveal'
+  | 'photo_tunnel'
+  | 'floating_memories'
+  | 'golden_spotlight';
+
 export interface TVWallSettings {
   layoutMode: 'auto' | 'fixed';
   fixedLayout: TVWallLayout;
@@ -122,6 +138,8 @@ export interface TVWallSettings {
   layoutRotationSeconds: number; // 15-20s
   photoDurationSeconds: number; // 5-15s
   transitionSpeed: TVWallTransitionSpeed;
+  animationIntensity: TVWallAnimationIntensity;
+  animationSequenceMode?: 'auto' | TVWallAnimationSequence;
   showEventTitle: boolean;
   isPaused: boolean;
 }

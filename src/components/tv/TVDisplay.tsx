@@ -3,12 +3,19 @@ import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
 import { Crown, Mic, X } from 'lucide-react';
 import { useSingShot, DEFAULT_TV_WALL_SETTINGS } from '../../services/store';
-import { CrowdReactionEvent, HostMomentType, Submission, TVWallLayout } from '../../types';
+import { CrowdReactionEvent, HostMomentType, Submission, TVWallAnimationSequence, TVWallLayout } from '../../types';
 import { SessionQRCode } from '../common/SessionQRCode';
-import { WallLayoutRenderer } from './wall/WallLayouts';
+import { WallLayoutRenderer, getTransitionDuration } from './wall/WallLayouts';
+import { AnimatedSequenceStage } from './wall/AnimatedWallSequences';
 import { NewPhotoSpotlightOverlay } from './wall/NewPhotoSpotlightOverlay';
 import { WelcomeStageScreen } from './wall/WelcomeStageScreen';
 import { usePreloadedPhotos, retryErroredPhotos } from '../../utils/photoPreloader';
+import {
+  useDevicePerformanceProfile,
+  getAnimationIntensityProfile,
+  pickNextAnimationSequence,
+  ALL_ANIMATION_SEQUENCES,
+} from '../../utils/animationEngine';
 import { useGoogleTVRemote } from '../../hooks/useGoogleTVRemote';
 import { useScreenWakeLock } from '../../hooks/useScreenWakeLock';
 import { TVOverscanGuide } from './TVOverscanGuide';
@@ -47,7 +54,10 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
 
   const [layoutIndex, setLayoutIndex] = useState(0);
   const [photoRotationIndex, setPhotoRotationIndex] = useState(0);
+  const [activeSequence, setActiveSequence] = useState<TVWallAnimationSequence>('flying');
+  const [sequenceSeed, setSequenceSeed] = useState(1);
   const [spotlightQueue, setSpotlightQueue] = useState<Submission[]>([]);
+  const [recentlyCapturedId, setRecentlyCapturedId] = useState<string | null>(null);
   const [activeReactions, setActiveReactions] = useState<CrowdReactionEvent[]>([]);
   const [reconnectTick, setReconnectTick] = useState(0);
   const [starStep, setStarStep] = useState<1 | 2 | 3>(1);
@@ -60,8 +70,17 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
   const [isAndroidModalOpen, setIsAndroidModalOpen] = useState(false);
   const [lowerThirdActive, setLowerThirdActive] = useState(true);
 
-  // Fair rotation tracker so photos don't repeat prematurely when alternatives exist
+  // Performance tier & intensity tuning
+  const { tier: perfTier, reducedMotion } = useDevicePerformanceProfile();
+  const intensity = tvWall.animationIntensity || 'dynamic';
+  const intensityProfile = useMemo(
+    () => getAnimationIntensityProfile(intensity, perfTier, reducedMotion),
+    [intensity, perfTier, reducedMotion]
+  );
+
+  // Fair rotation tracker & sequence history
   const shownHistoryRef = useRef<string[]>([]);
+  const sequenceHistoryRef = useRef<TVWallAnimationSequence[]>(['flying']);
   const hasInitializedApprovedRef = useRef(false);
   const prevApprovedIdsRef = useRef<Set<string>>(
     new Set(approvedSubmissions.map((s) => s.id))
@@ -78,13 +97,37 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
   );
   const { getOrientation } = usePreloadedPhotos(photoUrls);
 
-  // Current active layout
+  // Current active classic layout (used if admin pins a Fixed Layout)
   const currentLayout: TVWallLayout =
     tvWall.layoutMode === 'fixed'
       ? activeLayouts.includes(tvWall.fixedLayout)
         ? tvWall.fixedLayout
         : activeLayouts[0]
       : activeLayouts[layoutIndex % activeLayouts.length];
+
+  // Ensure activeSequence stays valid when photo count changes
+  const effectiveSequence: TVWallAnimationSequence = useMemo(() => {
+    if (tvWall.animationSequenceMode && tvWall.animationSequenceMode !== 'auto') {
+      return tvWall.animationSequenceMode;
+    }
+    const meta = ALL_ANIMATION_SEQUENCES.find((s) => s.id === activeSequence);
+    if (!meta || approvedSubmissions.length < meta.minPhotos) {
+      return pickNextAnimationSequence({
+        photoCount: approvedSubmissions.length,
+        currentSequence: activeSequence,
+        recentHistory: sequenceHistoryRef.current,
+        intensity,
+        tier: perfTier,
+      });
+    }
+    return activeSequence;
+  }, [
+    tvWall.animationSequenceMode,
+    activeSequence,
+    approvedSubmissions.length,
+    intensity,
+    perfTier,
+  ]);
 
   // Queue a 5-second full-screen spotlight for newly uploaded/approved photos
   const enqueueNewPhotoSpotlight = useCallback((sub: Submission) => {
@@ -120,13 +163,17 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
     prevApprovedIdsRef.current = new Set(approvedSubmissions.map((s) => s.id));
   }, [approvedSubmissions, enqueueNewPhotoSpotlight]);
 
-  // Drain the 5-second spotlight queue cleanly one photo at a time
+  // Drain the 5-second spotlight queue cleanly one photo at a time, then integrate into wall
   const activeNewSpotlight = spotlightQueue[0] || null;
   useEffect(() => {
     if (!activeNewSpotlight) return;
     if (spotlightTimerRef.current) clearTimeout(spotlightTimerRef.current);
 
     spotlightTimerRef.current = setTimeout(() => {
+      const completedId = activeNewSpotlight.id;
+      setRecentlyCapturedId(completedId);
+      setPhotoRotationIndex(0);
+      setSequenceSeed((s) => s + 1);
       setSpotlightQueue((prev) => prev.slice(1));
     }, 5000);
 
@@ -169,28 +216,48 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
     };
   }, [store]);
 
-  // Layout auto-rotation every 15–20 seconds
+  // Intelligent animation sequence & layout rotation every 15–20 seconds
   useEffect(() => {
     if (tvWall.isPaused) return;
-    if (tvWall.layoutMode !== 'auto') return;
-    if (activeLayouts.length <= 1) return;
     if (approvedSubmissions.length === 0) return;
+    if (activeNewSpotlight) return;
     if (activeScene === 'STANDBY' || activeScene === 'CLOSING_TIME' || event.partyEnded) return;
 
     const intervalMs = Math.min(20, Math.max(15, tvWall.layoutRotationSeconds || 18)) * 1000;
     const timer = setInterval(() => {
-      setLayoutIndex((prev) => (prev + 1) % activeLayouts.length);
+      if (tvWall.layoutMode === 'auto' && activeLayouts.length > 1) {
+        setLayoutIndex((prev) => (prev + 1) % activeLayouts.length);
+      }
+
+      if (!tvWall.animationSequenceMode || tvWall.animationSequenceMode === 'auto') {
+        setActiveSequence((prevSeq) => {
+          const next = pickNextAnimationSequence({
+            photoCount: approvedSubmissions.length,
+            currentSequence: prevSeq,
+            recentHistory: sequenceHistoryRef.current,
+            intensity,
+            tier: perfTier,
+          });
+          sequenceHistoryRef.current = [next, ...sequenceHistoryRef.current].slice(0, 5);
+          return next;
+        });
+      }
+      setSequenceSeed((s) => s + 1);
     }, intervalMs);
 
     return () => clearInterval(timer);
   }, [
     tvWall.isPaused,
     tvWall.layoutMode,
+    tvWall.animationSequenceMode,
     tvWall.layoutRotationSeconds,
     activeLayouts.length,
     approvedSubmissions.length,
+    activeNewSpotlight,
     activeScene,
     event.partyEnded,
+    intensity,
+    perfTier,
   ]);
 
   // Photo display rotation within layouts (avoids repeating photos when alternatives exist)
@@ -217,14 +284,26 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
     event.partyEnded,
   ]);
 
-  // Build ordered non-repeating window of approved photos
+  // Build ordered non-repeating window of approved photos (putting freshly captured photo first when re-integrating)
   const orderedPhotos = useMemo(() => {
     if (approvedSubmissions.length === 0) return [];
-    const total = approvedSubmissions.length;
+
+    let basePool = approvedSubmissions;
+    if (recentlyCapturedId) {
+      const captured = approvedSubmissions.find((s) => s.id === recentlyCapturedId);
+      if (captured) {
+        basePool = [
+          captured,
+          ...approvedSubmissions.filter((s) => s.id !== recentlyCapturedId),
+        ];
+      }
+    }
+
+    const total = basePool.length;
     const start = photoRotationIndex % total;
     const rotated = [
-      ...approvedSubmissions.slice(start),
-      ...approvedSubmissions.slice(0, start),
+      ...basePool.slice(start),
+      ...basePool.slice(0, start),
     ];
 
     // Record lead photo in history for fairness tracking
@@ -237,16 +316,15 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
     }
 
     return rotated;
-  }, [approvedSubmissions, photoRotationIndex]);
+  }, [approvedSubmissions, photoRotationIndex, recentlyCapturedId]);
 
   const currentFeaturedPhoto = useMemo(() => {
     if (orderedPhotos.length === 0) return undefined;
-    // When host explicitly clicked "Feature Now", prefer featuredSubmission if rotation index is 0
-    if (photoRotationIndex === 0 && featuredSubmission) {
+    if (photoRotationIndex === 0 && featuredSubmission && !recentlyCapturedId) {
       return featuredSubmission;
     }
     return orderedPhotos[0];
-  }, [orderedPhotos, photoRotationIndex, featuredSubmission]);
+  }, [orderedPhotos, photoRotationIndex, featuredSubmission, recentlyCapturedId]);
 
   // Real-time Crowd Reactions (clean subtle floating reactions when active)
   useEffect(() => {
@@ -574,25 +652,50 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
             </motion.div>
           )}
 
-          {/* 4. DYNAMIC 5-LAYOUT LIVE PHOTO WALL */}
+          {/* 4. DYNAMIC EVOLVING PHOTO WALL (Smoothly parts aside during 5s JUST CAPTURED arrival) */}
           {!isPartyEnded &&
             !isWelcomeState &&
             activeScene !== 'STAR_OF_NIGHT' &&
             currentFeaturedPhoto && (
-              <div key="wall-live-stage" className="relative w-full h-full">
+              <motion.div
+                key="wall-live-stage"
+                animate={
+                  activeNewSpotlight
+                    ? { scale: 0.9, x: -32, opacity: 0.14 }
+                    : { scale: 1, x: 0, opacity: 1 }
+                }
+                transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+                className="relative w-full h-full will-change-transform"
+              >
                 <AnimatePresence initial={false}>
-                  <WallLayoutRenderer
-                    key={`renderer-${currentLayout}`}
-                    layout={currentLayout}
-                    photos={orderedPhotos}
-                    featuredPhoto={currentFeaturedPhoto}
-                    getOrientation={getOrientation}
-                    transitionSpeed={tvWall.transitionSpeed}
-                    photoDurationSeconds={tvWall.photoDurationSeconds}
-                    reconnectTick={reconnectTick}
-                  />
+                  {tvWall.layoutMode === 'fixed' &&
+                  (!tvWall.animationSequenceMode || tvWall.animationSequenceMode === 'auto') ? (
+                    <WallLayoutRenderer
+                      key={`renderer-${currentLayout}`}
+                      layout={currentLayout}
+                      photos={orderedPhotos}
+                      featuredPhoto={currentFeaturedPhoto}
+                      getOrientation={getOrientation}
+                      transitionSpeed={tvWall.transitionSpeed}
+                      photoDurationSeconds={tvWall.photoDurationSeconds}
+                      reconnectTick={reconnectTick}
+                    />
+                  ) : (
+                    <AnimatedSequenceStage
+                      key={`seq-stage-${effectiveSequence}-${sequenceSeed}`}
+                      sequence={effectiveSequence}
+                      photos={orderedPhotos}
+                      featuredPhoto={currentFeaturedPhoto}
+                      getOrientation={getOrientation}
+                      profile={intensityProfile}
+                      transitionDuration={getTransitionDuration(tvWall.transitionSpeed)}
+                      photoDurationSeconds={tvWall.photoDurationSeconds}
+                      sequenceSeed={sequenceSeed}
+                      reconnectTick={reconnectTick}
+                    />
+                  )}
                 </AnimatePresence>
-              </div>
+              </motion.div>
             )}
         </AnimatePresence>
 
