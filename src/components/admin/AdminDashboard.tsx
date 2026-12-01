@@ -39,8 +39,13 @@ import {
   Copy,
   Sliders,
   Zap,
-  MonitorPlay
+  MonitorPlay,
+  RefreshCw,
+  Wifi,
+  WifiOff,
+  Plus
 } from 'lucide-react';
+import { APP_VERSION } from '../../constants/version';
 
 interface AdminDashboardProps {
   onSwitchMode: (mode: 'tv' | 'wall' | 'host' | 'guest' | 'moderator' | 'split') => void;
@@ -55,10 +60,31 @@ const TV_WALL_LAYOUT_OPTIONS: { id: TVWallLayout; label: string; description: st
 ];
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) => {
-  const { event, venue, approvedSubmissions, waitingSubmissions, featuredSubmission, displays, store } = useSingShot();
+  const {
+    event,
+    events,
+    venue,
+    approvedSubmissions,
+    waitingSubmissions,
+    featuredSubmission,
+    displays,
+    connectedScreens,
+    syncTelemetry,
+    store,
+  } = useSingShot();
   const [activeTab, setActiveTab] = useState<'TONIGHT' | 'TV_WALL' | 'EVENTS' | 'DISPLAYS' | 'THEMES' | 'ANALYTICS' | 'QR_STUDIO' | 'SETTINGS'>('TONIGHT');
   const [inlineToast, setInlineToast] = useState<string | null>(null);
   const [wallUrlCopied, setWallUrlCopied] = useState(false);
+  const [lockedUrlCopied, setLockedUrlCopied] = useState(false);
+  const [newPartyName, setNewPartyName] = useState('');
+  const [newPartyRoom, setNewPartyRoom] = useState('');
+  const [diagNow, setDiagNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (activeTab !== 'DISPLAYS' && activeTab !== 'TONIGHT') return;
+    const t = setInterval(() => setDiagNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [activeTab]);
 
   const tvWall = {
     ...DEFAULT_TV_WALL_SETTINGS,
@@ -96,6 +122,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
   const [guestOfHonour, setGuestOfHonour] = useState(event.guestOfHonour || '');
   const [ticker1, setTicker1] = useState(event.tickerMessages[0] || '');
   const [ticker2, setTicker2] = useState(event.tickerMessages[1] || '');
+
+  // Keep event edit inputs synchronized when switching parties or receiving remote updates
+  useEffect(() => {
+    setEventName(event.name);
+    setGuestOfHonour(event.guestOfHonour || '');
+    setTicker1(event.tickerMessages[0] || '');
+    setTicker2(event.tickerMessages[1] || '');
+  }, [event.id, event.name, event.guestOfHonour, event.tickerMessages]);
 
   // Club & Brand Identity Customization State
   const [clubName, setClubName] = useState(venue.name);
@@ -229,8 +263,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
         {[
           { id: 'TONIGHT', label: 'Tonight Live', icon: Radio },
           { id: 'TV_WALL', label: 'TV Photo Wall', icon: MonitorPlay },
-          { id: 'EVENTS', label: 'Event Setup', icon: Calendar },
-          { id: 'DISPLAYS', label: 'Displays & OBS', icon: Tv },
+          { id: 'EVENTS', label: 'Parties & Setup', icon: Calendar },
+          { id: 'DISPLAYS', label: 'Displays & Diagnostics', icon: Tv },
           { id: 'THEMES', label: 'Themes & Branding', icon: Palette },
           { id: 'QR_STUDIO', label: 'QR Print Studio', icon: Download },
           { id: 'ANALYTICS', label: 'Analytics & Reports', icon: BarChart3 },
@@ -319,15 +353,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                 <div className="text-[10px] text-neutral-400">Next in {event.starOfNight.countdownMinutes}m</div>
               </div>
 
-              <div className="glass-panel p-4 rounded-2xl border border-neutral-800 space-y-1">
+              <div
+                onClick={() => setActiveTab('DISPLAYS')}
+                className="glass-panel p-4 rounded-2xl border border-neutral-800 space-y-1 cursor-pointer hover:border-[#FACC15]/50 transition"
+              >
                 <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                  Displays Connected
+                  TVs Connected
                 </div>
-                <div className="text-3xl font-display font-black text-emerald-400 flex items-center gap-2">
+                <div className="text-3xl font-display font-black text-emerald-400 flex items-center gap-2 tabular-nums">
                   <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping inline-block" />
-                  {displays.length}/3
+                  {connectedScreens.filter((s) => s.role === 'tv' && s.status === 'ONLINE').length}
                 </div>
-                <div className="text-[10px] text-emerald-400 font-semibold">100% Uptime</div>
+                <div className="text-[10px] text-emerald-400 font-semibold">
+                  {syncTelemetry.syncStatus === 'connected' ? 'Live WebSocket' : 'Fallback 3s Poll'} · r{syncTelemetry.revision}
+                </div>
+              </div>
+            </div>
+
+            {/* Active Party Quick Switcher */}
+            <div className="p-4 rounded-2xl bg-[#0B0B0F] border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+                  Active Venue Party (Live Across Connected TVs)
+                </div>
+                <div className="text-sm font-bold text-white">
+                  {event.name} {event.partyEnded ? '· ENDED' : ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {events.map((ev) => {
+                  const isCurrent = ev.id === event.id;
+                  return (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => {
+                        store.switchActiveParty(ev.id);
+                        showNotice(`Switched live screens to "${ev.name}".`);
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[#FACC15] text-[#0B0B0F] border-[#FACC15] font-extrabold'
+                          : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:border-neutral-600'
+                      }`}
+                    >
+                      {ev.name}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -858,25 +931,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-neutral-950 border border-neutral-800">
-                    <span className="text-xs font-mono text-zinc-300 truncate select-all">
-                      {typeof window !== 'undefined'
-                        ? `${window.location.origin}/wall?event=${event.slug}`
-                        : `/wall?event=${event.slug}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = `${window.location.origin}/wall?event=${event.slug}`;
-                        navigator.clipboard?.writeText(url).catch(() => {});
-                        setWallUrlCopied(true);
-                        setTimeout(() => setWallUrlCopied(false), 2000);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-[#FACC15] flex items-center gap-1.5 shrink-0 cursor-pointer transition"
-                    >
-                      {wallUrlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      {wallUrlCopied ? 'Copied' : 'Copy /wall URL'}
-                    </button>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-neutral-950 border border-neutral-800">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#FACC15]">
+                          Auto-Following Venue TV URL (Switches Party Automatically)
+                        </div>
+                        <div className="text-xs font-mono text-zinc-300 truncate select-all">
+                          {typeof window !== 'undefined' ? `${window.location.origin}/wall` : '/wall'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}/wall`;
+                          navigator.clipboard?.writeText(url).catch(() => {});
+                          setWallUrlCopied(true);
+                          setTimeout(() => setWallUrlCopied(false), 2000);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-[#FACC15] flex items-center gap-1.5 shrink-0 cursor-pointer transition"
+                      >
+                        {wallUrlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {wallUrlCopied ? 'Copied' : 'Copy /wall'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-neutral-950 border border-neutral-800/70">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                          Party-Isolated Room URL
+                        </div>
+                        <div className="text-xs font-mono text-zinc-400 truncate select-all">
+                          {typeof window !== 'undefined'
+                            ? `${window.location.origin}/wall?event=${event.slug}`
+                            : `/wall?event=${event.slug}`}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}/wall?event=${event.slug}`;
+                          navigator.clipboard?.writeText(url).catch(() => {});
+                          setLockedUrlCopied(true);
+                          setTimeout(() => setLockedUrlCopied(false), 2000);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-xs font-bold text-neutral-300 flex items-center gap-1.5 shrink-0 cursor-pointer transition border border-neutral-800"
+                      >
+                        {lockedUrlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {lockedUrlCopied ? 'Copied' : 'Copy Room URL'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -884,113 +988,378 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
           </div>
         )}
 
-        {/* TAB 2: EVENT SETUP */}
+        {/* TAB 2: PARTIES & EVENT SETUP */}
         {activeTab === 'EVENTS' && (
-          <form onSubmit={handleSaveEvent} className="max-w-2xl glass-panel p-8 rounded-3xl border border-neutral-800 space-y-6">
-            <div className="space-y-1">
-              <h2 className="text-xl font-display font-extrabold text-white">
-                Live Event Configuration
-              </h2>
-              <p className="text-xs text-neutral-400">
-                Configure event name, guest of honour, and broadcast ticker copy.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-neutral-300 mb-1.5">
-                Event Title
-              </label>
-              <input
-                type="text"
-                value={eventName}
-                onChange={(e) => setEventName(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl bg-neutral-900 border border-neutral-700 text-white font-medium"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold uppercase text-neutral-300 mb-1.5">
-                Guest of Honour (Optional)
-              </label>
-              <input
-                type="text"
-                value={guestOfHonour}
-                onChange={(e) => setGuestOfHonour(e.target.value)}
-                placeholder="e.g. Maddie"
-                className="w-full px-4 py-3 rounded-xl bg-neutral-900 border border-neutral-700 text-white font-medium"
-              />
-            </div>
-
-            <div className="space-y-3">
-              <label className="block text-xs font-bold uppercase text-neutral-300">
-                Live TV Ticker Messages
-              </label>
-              <input
-                type="text"
-                value={ticker1}
-                onChange={(e) => setTicker1(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white"
-                placeholder="Ticker message #1"
-              />
-              <input
-                type="text"
-                value={ticker2}
-                onChange={(e) => setTicker2(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white"
-                placeholder="Ticker message #2"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs uppercase tracking-wider cursor-pointer"
-            >
-              Save & Sync All Displays
-            </button>
-          </form>
-        )}
-
-        {/* TAB 3: DISPLAYS & OBS INTEGRATION */}
-        {activeTab === 'DISPLAYS' && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Left 6 cols: Edit Active Party */}
+            <form onSubmit={handleSaveEvent} className="lg:col-span-6 glass-panel p-8 rounded-3xl border border-neutral-800 space-y-6">
+              <div className="space-y-1">
                 <h2 className="text-xl font-display font-extrabold text-white">
-                  Connected Displays & Streaming Feeds
+                  Active Party Configuration
                 </h2>
                 <p className="text-xs text-neutral-400">
-                  Manage television outputs, bar screens, and OBS / Resolume browser sources.
+                  Changes sync immediately across all connected TVs, welcome screens, and QR codes.
                 </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-neutral-300 mb-1.5">
+                  Event Title
+                </label>
+                <input
+                  type="text"
+                  value={eventName}
+                  onChange={(e) => setEventName(e.target.value)}
+                  className="w-full px-4 py-3 rounded-xl bg-neutral-900 border border-neutral-700 text-white font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-neutral-300 mb-1.5">
+                  Guest of Honour (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={guestOfHonour}
+                  onChange={(e) => setGuestOfHonour(e.target.value)}
+                  placeholder="e.g. Maddie"
+                  className="w-full px-4 py-3 rounded-xl bg-neutral-900 border border-neutral-700 text-white font-medium"
+                />
+              </div>
+
+              <div className="space-y-3">
+                <label className="block text-xs font-bold uppercase text-neutral-300">
+                  Live TV Ticker Messages
+                </label>
+                <input
+                  type="text"
+                  value={ticker1}
+                  onChange={(e) => setTicker1(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white"
+                  placeholder="Ticker message #1"
+                />
+                <input
+                  type="text"
+                  value={ticker2}
+                  onChange={(e) => setTicker2(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white"
+                  placeholder="Ticker message #2"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="submit"
+                  className="px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs uppercase tracking-wider cursor-pointer"
+                >
+                  Save & Sync All Displays
+                </button>
+                <button
+                  type="button"
+                  onClick={() => store.setPartyEnded(!event.partyEnded)}
+                  className={`px-5 py-3 rounded-xl font-bold text-xs uppercase tracking-wider border cursor-pointer transition ${
+                    event.partyEnded
+                      ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300'
+                      : 'bg-red-950/60 border-red-500/40 text-red-300'
+                  }`}
+                >
+                  {event.partyEnded ? 'Start / Reopen Party' : 'End Party Now'}
+                </button>
+              </div>
+            </form>
+
+            {/* Right 6 cols: Switch Between Parties & Create New Party */}
+            <div className="lg:col-span-6 space-y-6">
+              <div className="glass-panel p-6 rounded-3xl border border-neutral-800 space-y-4">
+                <div>
+                  <h3 className="text-lg font-display font-extrabold text-white">
+                    Switch Active Party
+                  </h3>
+                  <p className="text-xs text-neutral-400">
+                    Switching the active party pushes its photos, welcome screen, and QR code to all auto-following screens.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {events.map((ev) => {
+                    const isActive = ev.id === event.id;
+                    return (
+                      <div
+                        key={ev.id}
+                        className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
+                          isActive
+                            ? 'bg-[#FACC15]/10 border-[#FACC15]'
+                            : 'bg-neutral-900/70 border-neutral-800'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-white truncate">{ev.name}</div>
+                          <div className="text-[11px] font-mono text-neutral-400 truncate">
+                            /{ev.slug} · {ev.roomName || 'Main Stage'} {ev.partyEnded ? '· ENDED' : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isActive}
+                          onClick={() => {
+                            store.switchActiveParty(ev.id);
+                            showNotice(`Active venue party switched to "${ev.name}".`);
+                          }}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase shrink-0 cursor-pointer ${
+                            isActive
+                              ? 'bg-[#FACC15] text-[#0B0B0F] cursor-default'
+                              : 'bg-neutral-800 hover:bg-[#FACC15] hover:text-[#0B0B0F] text-white transition'
+                          }`}
+                        >
+                          {isActive ? 'Live Now' : 'Activate'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!newPartyName.trim()) return;
+                  await store.createParty({
+                    name: newPartyName.trim(),
+                    roomName: newPartyRoom.trim() || undefined,
+                    activate: true,
+                  });
+                  showNotice(`Created & activated "${newPartyName.trim()}".`);
+                  setNewPartyName('');
+                  setNewPartyRoom('');
+                }}
+                className="glass-panel p-6 rounded-3xl border border-neutral-800 space-y-4"
+              >
+                <div className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[#FACC15]">
+                  <Plus className="w-4 h-4" /> Start New Party Session
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={newPartyName}
+                    onChange={(e) => setNewPartyName(e.target.value)}
+                    placeholder="Party Name (e.g. Chloe's Hen Night)"
+                    className="px-3.5 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    value={newPartyRoom}
+                    onChange={(e) => setNewPartyRoom(e.target.value)}
+                    placeholder="Room Name (optional)"
+                    className="px-3.5 py-2.5 rounded-xl bg-neutral-900 border border-neutral-700 text-xs text-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B0B0F] font-extrabold text-xs uppercase tracking-wider cursor-pointer transition"
+                >
+                  Create & Go Live
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: LIVE SCREEN DIAGNOSTICS & OBS INTEGRATION */}
+        {activeTab === 'DISPLAYS' && (
+          <div className="space-y-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-neutral-800">
+              <div>
+                <h2 className="text-xl font-display font-extrabold text-white">
+                  Live Screen Monitoring & Diagnostics
+                </h2>
+                <p className="text-xs text-neutral-400 mt-1">
+                  Real-time connection telemetry across connected televisions, consoles, and mobile sessions. Server revision r{syncTelemetry.revision} · App v{APP_VERSION}.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    store.sendScreenCommand('ALL', 'FORCE_RESYNC');
+                    void store.forceResync();
+                    showNotice('Sent force resynchronisation command to all connected screens.');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B0B0F] font-extrabold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Force Resync All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    store.sendScreenCommand('ALL', 'REMOTE_RELOAD');
+                    showNotice('Sent remote reload command to all connected screens.');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-red-950/70 border border-neutral-700 hover:border-red-500/50 text-white font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Remote Reload All
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {displays.map((disp) => (
-                <div key={disp.id} className="glass-panel p-5 rounded-3xl border border-neutral-800 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span className="text-xs font-black uppercase text-emerald-400">ONLINE</span>
-                    </div>
-                    <span className="text-[11px] font-mono text-neutral-400">{disp.resolution}</span>
-                  </div>
-
-                  <div>
-                    <h3 className="text-base font-bold text-white">{disp.name}</h3>
-                    <div className="text-xs text-neutral-400">{disp.location}</div>
-                  </div>
-
-                  <div className="pt-2 flex items-center gap-2">
-                    <button
-                      onClick={handleOpenFullscreenWall}
-                      className="flex-1 py-2 rounded-xl bg-neutral-900 hover:bg-amber-400 hover:text-black border border-neutral-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" /> Launch Feed
-                    </button>
-                  </div>
+            {/* Live Diagnostics Summary Strip */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="p-4 rounded-2xl bg-[#0B0B0F] border border-neutral-800">
+                <div className="text-[11px] font-bold uppercase text-neutral-400">Connected TVs</div>
+                <div className="text-2xl font-display font-black text-[#FACC15] mt-1 tabular-nums">
+                  {connectedScreens.filter((s) => s.role === 'tv' && s.status === 'ONLINE').length} online
                 </div>
-              ))}
+                <div className="text-[11px] text-neutral-500 tabular-nums">
+                  {connectedScreens.filter((s) => s.role === 'tv').length} total TV sessions
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#0B0B0F] border border-neutral-800">
+                <div className="text-[11px] font-bold uppercase text-neutral-400">All Live Sessions</div>
+                <div className="text-2xl font-display font-black text-emerald-400 mt-1 tabular-nums">
+                  {connectedScreens.filter((s) => s.status === 'ONLINE').length} online
+                </div>
+                <div className="text-[11px] text-neutral-500 tabular-nums">
+                  {connectedScreens.length} tracked devices
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#0B0B0F] border border-neutral-800">
+                <div className="text-[11px] font-bold uppercase text-neutral-400">Sync Transport</div>
+                <div className="text-2xl font-display font-black text-white mt-1 uppercase">
+                  {syncTelemetry.transport}
+                </div>
+                <div className="text-[11px] text-neutral-500 tabular-nums">
+                  Fallback poll: 3.0s · Rev r{syncTelemetry.revision}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#0B0B0F] border border-neutral-800">
+                <div className="text-[11px] font-bold uppercase text-neutral-400">Application Version</div>
+                <div className="text-2xl font-display font-black text-white mt-1 font-mono tabular-nums">
+                  v{syncTelemetry.appVersion}
+                </div>
+                <div className="text-[11px] text-neutral-500">
+                  Party: {event.slug}
+                </div>
+              </div>
             </div>
+
+            {/* Connected Screens Table / Cards */}
+            {connectedScreens.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-[#0B0B0F] border border-neutral-800 text-center space-y-2">
+                <div className="text-sm font-bold text-white">Waiting for screen heartbeats…</div>
+                <p className="text-xs text-neutral-400">
+                  Open /wall in another browser window or device to monitor its live connection here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {connectedScreens.map((scr) => {
+                  const hbAgoSec = Math.max(0, Math.round((diagNow - scr.lastHeartbeat) / 1000));
+                  const syncAgoSec = Math.max(0, Math.round((diagNow - scr.lastSyncAt) / 1000));
+                  const isOnline = scr.status === 'ONLINE';
+                  const isSelf = scr.screenId === syncTelemetry.screenId;
+
+                  return (
+                    <div
+                      key={scr.screenId}
+                      className={`p-5 rounded-2xl bg-[#0B0B0F] border space-y-4 ${
+                        scr.role === 'tv' && isOnline
+                          ? 'border-[#FACC15]/45'
+                          : isOnline
+                          ? 'border-neutral-800'
+                          : 'border-neutral-900 opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-extrabold text-white truncate">
+                              {scr.name}
+                            </span>
+                            {isSelf && (
+                              <span className="text-[10px] font-mono font-bold uppercase text-[#FACC15]">
+                                (This Window)
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-neutral-400 truncate mt-0.5">
+                            Session: {scr.screenId} · Party: {scr.partySlug}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isOnline ? (
+                            <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <WifiOff className="w-3.5 h-3.5 text-red-400" />
+                          )}
+                          <span
+                            className={`text-xs font-black uppercase ${
+                              isOnline ? 'text-emerald-400' : 'text-red-400'
+                            }`}
+                          >
+                            {scr.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs bg-neutral-950/90 p-3 rounded-xl border border-neutral-800/80">
+                        <div>
+                          <div className="text-[10px] uppercase text-neutral-500 font-bold">Display Mode</div>
+                          <div className="font-mono font-bold text-white uppercase mt-0.5">
+                            {scr.displayMode} ({scr.role})
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase text-neutral-500 font-bold">App Version / Link</div>
+                          <div className="font-mono font-bold text-zinc-300 mt-0.5">
+                            v{scr.appVersion} · {scr.transport}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase text-neutral-500 font-bold">Last Heartbeat</div>
+                          <div className="font-mono text-zinc-200 tabular-nums mt-0.5">
+                            {hbAgoSec}s ago · {new Date(scr.lastHeartbeat).toLocaleTimeString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase text-neutral-500 font-bold">Last Successful Sync</div>
+                          <div className="font-mono text-zinc-200 tabular-nums mt-0.5">
+                            {syncAgoSec}s ago · {new Date(scr.lastSyncAt).toLocaleTimeString()}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            store.sendScreenCommand(scr.screenId, 'FORCE_RESYNC');
+                            showNotice(`Force resync sent to ${scr.name}.`);
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-neutral-900 hover:bg-[#FACC15] hover:text-[#0B0B0F] border border-neutral-700 text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" /> Force Resync
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            store.sendScreenCommand(scr.screenId, 'REMOTE_RELOAD');
+                            showNotice(`Remote reload sent to ${scr.name}.`);
+                          }}
+                          className="py-2 px-3 rounded-xl bg-neutral-900 hover:bg-red-950/70 hover:text-red-300 border border-neutral-700 hover:border-red-500/40 text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Remote Reload
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {/* OBS / Resolume Source Box */}
             <div className="glass-gold-panel p-6 rounded-3xl border-amber-500/30 space-y-3">
@@ -998,10 +1367,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                 <Radio className="w-4 h-4" /> OBS / Resolume Arena Browser Source
               </h3>
               <p className="text-xs text-neutral-300">
-                Use this URL inside OBS Studio, vMix, or Resolume Arena as a 1920x1080 60FPS browser source:
+                Use this URL inside OBS Studio, vMix, or Resolume Arena as a 1920x1080 60FPS browser source (auto-follows party switches, or append <code className="text-[#FACC15]">?event={event.slug}</code> to lock to one party):
               </p>
               <div className="p-3 rounded-xl bg-black font-mono text-xs text-amber-300 border border-neutral-800 break-all select-all">
-                {typeof window !== 'undefined' ? `${window.location.origin}/wall?obs=true&event=${event.slug}` : 'https://singshot.live/wall'}
+                {typeof window !== 'undefined' ? `${window.location.origin}/wall?obs=true` : 'https://singshot.live/wall?obs=true'}
               </div>
             </div>
           </div>

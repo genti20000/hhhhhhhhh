@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSingShot, DEFAULT_TV_WALL_SETTINGS } from '../../services/store';
 import { HostMomentType } from '../../types';
 import { 
@@ -29,6 +29,19 @@ export const HostTabletMode: React.FC = () => {
     artist: event.karaokeNowSinging?.artist || 'Amy Winehouse' 
   });
   const [undoToast, setUndoToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedQuickSong({
+      singer: event.karaokeNowSinging?.singerName || 'Maddie',
+      song: event.karaokeNowSinging?.songTitle || 'Valerie',
+      artist: event.karaokeNowSinging?.artist || 'Amy Winehouse',
+    });
+  }, [
+    event.id,
+    event.karaokeNowSinging?.singerName,
+    event.karaokeNowSinging?.songTitle,
+    event.karaokeNowSinging?.artist,
+  ]);
   const tvWall = {
     ...DEFAULT_TV_WALL_SETTINGS,
     ...(event.settings?.tvWall || {})

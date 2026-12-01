@@ -1,5 +1,5 @@
-import { SingShotEvent, Submission, Venue, DisplayScreen } from '../types';
-import { PARTY_ASSETS } from './localPartyAssets';
+import type { SingShotEvent, Submission, Venue, DisplayScreen } from '../types.ts';
+import { PARTY_ASSETS } from './localPartyAssets.ts';
 
 export const initialVenue: Venue = {
   id: 'venue-lkc-soho',
@@ -98,6 +98,53 @@ export const initialEvent: SingShotEvent = {
     avgModerationSeconds: 16
   }
 };
+
+export const secondPartyEvent: SingShotEvent = {
+  ...initialEvent,
+  id: 'event-soho-late-night',
+  slug: 'soho-late-night',
+  name: 'Soho Late Night Karaoke',
+  occasion: 'SOHO_SATURDAY',
+  guestOfHonour: undefined,
+  subtitle: 'Late Night Open Mic at London Karaoke Club',
+  roomName: 'VIP Neon Room 2',
+  currentHost: 'MC Ruby',
+  startTime: '23:00',
+  endTime: '03:00',
+  partyEnded: false,
+  starOfNight: {
+    nextRevealTime: Date.now() + 1000 * 60 * 30,
+    status: 'IDLE',
+    countdownMinutes: 30,
+  },
+  karaokeNowSinging: {
+    singerName: 'VIP Guests',
+    songTitle: "Don't Stop Believin'",
+    artist: 'Journey',
+    songNumber: 'Track #108',
+    active: false,
+  },
+  settings: {
+    ...initialEvent.settings,
+    tvWall: {
+      ...(initialEvent.settings.tvWall!),
+      animationIntensity: 'party',
+      animationSequenceMode: 'auto',
+    },
+  },
+  metrics: {
+    qrScans: 0,
+    uniqueGuests: 0,
+    totalSubmissions: 0,
+    approvedCount: 0,
+    rejectedCount: 0,
+    totalReactions: 0,
+    starRounds: 0,
+    avgModerationSeconds: 0,
+  },
+};
+
+export const initialEvents: SingShotEvent[] = [initialEvent, secondPartyEvent];
 
 export const initialSubmissions: Submission[] = [
   // 1. Birthday Royalty (Approved & Featured)

@@ -33,8 +33,15 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
   isStandalone = false,
   isPreview = false,
 }) => {
-  const { event, venue, approvedSubmissions, featuredSubmission, activeScene, store } =
-    useSingShot();
+  const {
+    event,
+    venue,
+    approvedSubmissions,
+    featuredSubmission,
+    activeScene,
+    syncTelemetry,
+    store,
+  } = useSingShot();
 
   const tvWall = useMemo(
     () => ({
@@ -82,9 +89,8 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
   const shownHistoryRef = useRef<string[]>([]);
   const sequenceHistoryRef = useRef<TVWallAnimationSequence[]>(['flying']);
   const hasInitializedApprovedRef = useRef(false);
-  const prevApprovedIdsRef = useRef<Set<string>>(
-    new Set(approvedSubmissions.map((s) => s.id))
-  );
+  const lastEventIdRef = useRef<string>(event.id);
+  const prevApprovedIdsRef = useRef<Set<string>>(new Set());
   const spotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Prevent display sleep on TVs during continuous evening operation
@@ -137,7 +143,7 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
     });
   }, []);
 
-  // Listen to explicit photo spotlight events from store / BroadcastChannel
+  // Listen to explicit photo spotlight events from store / WebSocket
   useEffect(() => {
     const unsub = store.onPhotoSpotlight((sub) => {
       if (sub.eventId === event.id) {
@@ -147,21 +153,58 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
     return unsub;
   }, [store, event.id, enqueueNewPhotoSpotlight]);
 
-  // Also detect newly appearing approved submissions (including the very first photo from an empty state)
+  const approvedIdsKey = useMemo(
+    () => approvedSubmissions.map((s) => s.id).join(','),
+    [approvedSubmissions]
+  );
+  const approvedSubmissionsRef = useRef(approvedSubmissions);
+  approvedSubmissionsRef.current = approvedSubmissions;
+
+  // Reset local stage indices cleanly whenever switching between parties
   useEffect(() => {
+    if (lastEventIdRef.current !== event.id) {
+      lastEventIdRef.current = event.id;
+      hasInitializedApprovedRef.current = false;
+      prevApprovedIdsRef.current = new Set(approvedSubmissionsRef.current.map((s) => s.id));
+      setSpotlightQueue((prev) => (prev.length === 0 ? prev : []));
+      setRecentlyCapturedId(null);
+      setPhotoRotationIndex(0);
+      setLayoutIndex(0);
+      setSequenceSeed((s) => s + 1);
+      if (spotlightTimerRef.current) {
+        clearTimeout(spotlightTimerRef.current);
+        spotlightTimerRef.current = null;
+      }
+    }
+  }, [event.id]);
+
+  // Detect newly appearing approved submissions (after server hydration) & prune removed photos immediately
+  useEffect(() => {
+    if (!syncTelemetry.hasHydrated) return;
+
+    const latestApproved = approvedSubmissionsRef.current;
+    const currentApprovedIds = new Set(latestApproved.map((s) => s.id));
+
+    // Immediately drop any rejected/deleted photo from spotlight queue or recentlyCapturedId without creating new references if unchanged
+    setSpotlightQueue((prev) => {
+      const next = prev.filter((item) => currentApprovedIds.has(item.id));
+      return next.length === prev.length ? prev : next;
+    });
+    setRecentlyCapturedId((prev) => (prev && !currentApprovedIds.has(prev) ? null : prev));
+
     if (!hasInitializedApprovedRef.current) {
       hasInitializedApprovedRef.current = true;
-      prevApprovedIdsRef.current = new Set(approvedSubmissions.map((s) => s.id));
+      prevApprovedIdsRef.current = currentApprovedIds;
       return;
     }
 
     const prevSet = prevApprovedIdsRef.current;
-    const newlyApproved = approvedSubmissions.filter((s) => !prevSet.has(s.id));
+    const newlyApproved = latestApproved.filter((s) => !prevSet.has(s.id));
     if (newlyApproved.length > 0) {
       newlyApproved.forEach((sub) => enqueueNewPhotoSpotlight(sub));
     }
-    prevApprovedIdsRef.current = new Set(approvedSubmissions.map((s) => s.id));
-  }, [approvedSubmissions, enqueueNewPhotoSpotlight]);
+    prevApprovedIdsRef.current = currentApprovedIds;
+  }, [syncTelemetry.hasHydrated, approvedIdsKey, enqueueNewPhotoSpotlight]);
 
   // Drain the 5-second spotlight queue cleanly one photo at a time, then integrate into wall
   const activeNewSpotlight = spotlightQueue[0] || null;
@@ -337,15 +380,7 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
     return unsub;
   }, [store]);
 
-  // Host Moment Auto-Dismiss after 12 seconds
-  useEffect(() => {
-    if (event.activeHostMoment?.active) {
-      const timer = setTimeout(() => {
-        store.clearHostMoment();
-      }, 12000);
-      return () => clearTimeout(timer);
-    }
-  }, [event.activeHostMoment, store]);
+  // Host moment auto-expiry is driven by the authoritative server so connected TVs never race mutations
 
   // Star of the Night Ceremony Progression
   useEffect(() => {
@@ -539,7 +574,7 @@ export const TVDisplay: React.FC<TVDisplayProps> = ({
           isWelcomeState ? 'p-0' : 'px-6 pb-5 pt-1'
         }`}
       >
-        <AnimatePresence mode="wait">
+        <AnimatePresence initial={false}>
           {/* 1. PARTY-ENDED SCREEN */}
           {isPartyEnded && (
             <motion.div

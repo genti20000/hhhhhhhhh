@@ -259,3 +259,45 @@ export interface CrowdReactionEvent {
   timestamp: number;
   senderName?: string;
 }
+
+export type SyncTransport = 'websocket' | 'polling' | 'offline';
+export type SyncConnectionStatus = 'connected' | 'reconnecting' | 'polling' | 'offline';
+
+export interface ConnectedScreen {
+  screenId: string;
+  name: string;
+  sessionId: string;
+  partyId: string;
+  partySlug: string;
+  displayMode: string;
+  role: 'tv' | 'controller' | 'guest';
+  status: 'ONLINE' | 'OFFLINE';
+  lastHeartbeat: number;
+  lastSyncAt: number;
+  appVersion: string;
+  transport: SyncTransport;
+  userAgent?: string;
+}
+
+export interface ServerCommand {
+  id: string;
+  command: 'FORCE_RESYNC' | 'REMOTE_RELOAD';
+  targetScreenId: string;
+  timestamp: number;
+}
+
+export interface PartyStateSnapshot {
+  appVersion: string;
+  revision: number;
+  serverTime: number;
+  venue: Venue;
+  events: SingShotEvent[];
+  activeEvent: SingShotEvent;
+  submissions: Submission[];
+  featuredId: string;
+  activeScene: DisplayScene;
+  reports: ContentReport[];
+  spotlightArrival: { submissionId: string; timestamp: number } | null;
+  connectedScreens: ConnectedScreen[];
+  pendingCommands?: ServerCommand[];
+}

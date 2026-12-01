@@ -26,7 +26,7 @@ import { playSoundEffect } from '../../utils/soundEffects';
 type GuestFlowScreen = 'WELCOME' | 'PHOTO' | 'DETAILS' | 'CONSENT' | 'SUCCESS';
 
 export const GuestMobileView: React.FC = () => {
-  const { event, venue, featuredSubmission, store } = useSingShot();
+  const { event, venue, submissions, featuredSubmission, store } = useSingShot();
   
   // Navigation screen
   const [screen, setScreen] = useState<GuestFlowScreen>('WELCOME');
@@ -385,7 +385,7 @@ export const GuestMobileView: React.FC = () => {
 
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/30 text-amber-300 text-xs font-bold uppercase tracking-widest">
-                  <Sparkles className="w-3.5 h-3.5" /> LONDON KARAOKE CLUB SOHO
+                  <Sparkles className="w-3.5 h-3.5" /> {event.name || venue.name}
                 </div>
                 <h1 className="text-3xl font-display font-extrabold tracking-tight text-white leading-tight">
                   YOU'RE ABOUT TO BE ON THE BIG SCREEN.
@@ -810,19 +810,63 @@ export const GuestMobileView: React.FC = () => {
                 <Check className="w-9 h-9 stroke-[3]" />
               </div>
 
-              <div className="space-y-1">
-                {/* Real-time Status Badge */}
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-black uppercase tracking-wider">
-                  <Clock className="w-3.5 h-3.5 animate-spin" />
-                  SENT TO HOST FOR APPROVAL
-                </div>
-                <h2 className="text-2xl font-display font-black text-white uppercase tracking-tight">
-                  YOU'RE IN THE SOHO QUEUE!
-                </h2>
-                <p className="text-xs text-neutral-300 max-w-xs mx-auto">
-                  Staff are reviewing your submission. Once approved, you'll appear in the big screen spotlight rotation!
-                </p>
-              </div>
+              {(() => {
+                const liveMatch = activeSubmission
+                  ? submissions.find(
+                      (s) =>
+                        s.id === activeSubmission.id ||
+                        (s.sessionId === activeSubmission.sessionId &&
+                          s.firstName === activeSubmission.firstName &&
+                          Math.abs(s.createdAt - activeSubmission.createdAt) < 15000)
+                    ) || activeSubmission
+                  : null;
+                const status = liveMatch?.moderationStatus || 'WAITING';
+
+                return (
+                  <div className="space-y-1">
+                    {status === 'APPROVED' ? (
+                      <>
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-black uppercase tracking-wider">
+                          <Check className="w-3.5 h-3.5" />
+                          APPROVED — LIVE ON SCREEN
+                        </div>
+                        <h2 className="text-2xl font-display font-black text-white uppercase tracking-tight">
+                          YOU&apos;RE ON THE BIG SCREEN!
+                        </h2>
+                        <p className="text-xs text-neutral-300 max-w-xs mx-auto">
+                          Look up at the TV! Your photo is live in the rotation for {event.name}.
+                        </p>
+                      </>
+                    ) : status === 'REJECTED' ? (
+                      <>
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/20 border border-red-400/50 text-red-300 text-xs font-black uppercase tracking-wider">
+                          <X className="w-3.5 h-3.5" />
+                          NOT APPROVED
+                        </div>
+                        <h2 className="text-2xl font-display font-black text-white uppercase tracking-tight">
+                          TRY ANOTHER PHOTO
+                        </h2>
+                        <p className="text-xs text-neutral-300 max-w-xs mx-auto">
+                          {liveMatch?.moderationReason || 'Staff declined this submission. Feel free to snap another one!'}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-black uppercase tracking-wider">
+                          <Clock className="w-3.5 h-3.5 animate-spin" />
+                          SENT TO HOST FOR APPROVAL
+                        </div>
+                        <h2 className="text-2xl font-display font-black text-white uppercase tracking-tight">
+                          YOU&apos;RE IN THE SOHO QUEUE!
+                        </h2>
+                        <p className="text-xs text-neutral-300 max-w-xs mx-auto">
+                          Staff are reviewing your submission. Once approved, you&apos;ll appear in the big screen spotlight rotation!
+                        </p>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Submission Card Summary */}
               {activeSubmission && (

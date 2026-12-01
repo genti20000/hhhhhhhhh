@@ -33,7 +33,20 @@ export function App() {
   const initial = getInitialAppMode();
   const [mode, setMode] = useState<AppMode>(initial.mode);
   const [previousMode, setPreviousMode] = useState<AppMode>('admin');
-  const { venue } = useSingShot();
+  const { venue, syncTelemetry, store } = useSingShot();
+
+  // Register live screen mode & role with backend diagnostics
+  useEffect(() => {
+    store.registerScreenContext({
+      displayMode: mode,
+      role:
+        mode === 'wall' || mode === 'tv' || mode === 'split'
+          ? 'tv'
+          : mode === 'guest'
+          ? 'guest'
+          : 'controller',
+    });
+  }, [mode, store]);
 
   // Sync URL popstate for /wall and query param routing
   useEffect(() => {
@@ -181,9 +194,28 @@ export function App() {
 
         {/* Right Status Controls */}
         <div className="flex items-center gap-2.5">
-          <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-zinc-900/80 border border-zinc-800 text-[11px] font-mono text-zinc-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>BROADCAST ACTIVE</span>
+          <div
+            className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-zinc-900/80 border border-zinc-800 text-[11px] font-mono text-zinc-400"
+            title={`Revision r${syncTelemetry.revision} · Transport: ${syncTelemetry.transport}`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                syncTelemetry.syncStatus === 'connected'
+                  ? 'bg-emerald-500 animate-pulse'
+                  : syncTelemetry.syncStatus === 'polling'
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-red-500'
+              }`}
+            />
+            <span>
+              {syncTelemetry.syncStatus === 'connected'
+                ? 'LIVE SYNC'
+                : syncTelemetry.syncStatus === 'polling'
+                ? 'FALLBACK SYNC (3S)'
+                : syncTelemetry.syncStatus === 'offline'
+                ? 'OFFLINE'
+                : 'RECONNECTING'}
+            </span>
           </div>
         </div>
       </header>
