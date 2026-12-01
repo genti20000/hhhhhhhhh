@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useSingShot } from '../../services/store';
+import { useSingShot, DEFAULT_TV_WALL_SETTINGS } from '../../services/store';
 import { HostMomentType } from '../../types';
 import { 
   Sparkles, 
@@ -28,8 +28,12 @@ export const HostTabletMode: React.FC = () => {
     song: event.karaokeNowSinging?.songTitle || 'Valerie', 
     artist: event.karaokeNowSinging?.artist || 'Amy Winehouse' 
   });
-  const [isPaused, setIsPaused] = useState(false);
   const [undoToast, setUndoToast] = useState<string | null>(null);
+  const tvWall = {
+    ...DEFAULT_TV_WALL_SETTINGS,
+    ...(event.settings?.tvWall || {})
+  };
+  const isPaused = Boolean(tvWall.isPaused);
 
   // Host Moment Trigger Buttons
   const hostMoments: { type: HostMomentType; label: string; subline: string; icon: string; color: string }[] = [
@@ -42,8 +46,8 @@ export const HostTabletMode: React.FC = () => {
   ];
 
   // Rotation speeds
-  const rotationSpeeds = [12, 15, 18];
-  const currentSpeed = event.settings?.autoRotateSeconds || 14;
+  const rotationSpeeds = [6, 8, 12];
+  const currentSpeed = tvWall.photoDurationSeconds || event.settings?.autoRotateSeconds || 8;
 
   const handleTriggerMoment = (type: HostMomentType) => {
     store.triggerHostMoment(type);
@@ -123,7 +127,7 @@ export const HostTabletMode: React.FC = () => {
           {/* Pause / Resume Slideshow */}
           <button
             onClick={() => {
-              setIsPaused(!isPaused);
+              store.updateTVWallSettings({ isPaused: !isPaused });
               playSoundEffect('tap');
             }}
             className={`px-3.5 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition cursor-pointer ${
@@ -310,7 +314,9 @@ export const HostTabletMode: React.FC = () => {
                 {rotationSpeeds.map(speed => (
                   <button
                     key={speed}
-                    onClick={() => store.updateEvent({ settings: { ...event.settings, autoRotateSeconds: speed } })}
+                    onClick={() => {
+                      store.updateTVWallSettings({ photoDurationSeconds: speed });
+                    }}
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                       currentSpeed === speed
                         ? 'bg-amber-400 text-black font-extrabold'

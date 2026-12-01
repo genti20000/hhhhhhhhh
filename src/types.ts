@@ -111,6 +111,21 @@ export interface Submission {
   reported?: boolean;
 }
 
+export type TVWallLayout = 'mosaic' | 'spotlight' | 'polaroid' | 'cinema' | 'magazine';
+
+export type TVWallTransitionSpeed = 'fast' | 'smooth' | 'cinematic';
+
+export interface TVWallSettings {
+  layoutMode: 'auto' | 'fixed';
+  fixedLayout: TVWallLayout;
+  enabledLayouts: TVWallLayout[];
+  layoutRotationSeconds: number; // 15-20s
+  photoDurationSeconds: number; // 5-15s
+  transitionSpeed: TVWallTransitionSpeed;
+  showEventTitle: boolean;
+  isPaused: boolean;
+}
+
 export interface SingShotEvent {
   id: string;
   slug: string;
@@ -128,6 +143,7 @@ export interface SingShotEvent {
   backgroundMode: BackgroundMode;
   instagramHandle: string;
   tickerMessages: string[];
+  partyEnded?: boolean;
   eventFlash?: {
     type: string;
     headline: string;
@@ -176,6 +192,7 @@ export interface SingShotEvent {
     demoModeActive: boolean;
     qrUrl: string;
     dataRetentionHours: number;
+    tvWall?: TVWallSettings;
   };
   metrics: {
     qrScans: number;

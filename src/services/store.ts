@@ -9,11 +9,24 @@ import {
   OccasionType, 
   HostMomentType, 
   ReactionType,
-  ContentReport 
+  ContentReport,
+  TVWallSettings
 } from '../types';
 import { initialEvent, initialSubmissions, initialVenue, initialDisplays } from './mockData';
+import { PARTY_ASSETS } from './localPartyAssets';
 import { playSoundEffect } from '../utils/soundEffects';
 import { applyThemeToDOM, generateClubInitials } from '../utils/theme';
+
+export const DEFAULT_TV_WALL_SETTINGS: TVWallSettings = {
+  layoutMode: 'auto',
+  fixedLayout: 'mosaic',
+  enabledLayouts: ['mosaic', 'spotlight', 'polaroid', 'cinema', 'magazine'],
+  layoutRotationSeconds: 18,
+  photoDurationSeconds: 8,
+  transitionSpeed: 'smooth',
+  showEventTitle: true,
+  isPaused: false
+};
 
 const STORAGE_KEYS = {
   VENUE: 'singshot_venue_v2',
@@ -22,7 +35,8 @@ const STORAGE_KEYS = {
   DISPLAYS: 'singshot_displays_v2',
   FEATURED_ID: 'singshot_featured_id_v2',
   ACTIVE_SCENE: 'singshot_active_scene_v2',
-  REPORTS: 'singshot_reports_v2'
+  REPORTS: 'singshot_reports_v2',
+  NEW_PHOTO_SPOTLIGHT: 'singshot_new_photo_spotlight_v2'
 };
 
 // Cross-tab Broadcast Channel
@@ -52,15 +66,57 @@ function saveToStorage<T>(key: string, data: T) {
   }
 }
 
+// Migrate legacy external Unsplash URLs from prior localStorage caches to bundled local assets
+function sanitizeSubmissionsAssets(subs: Submission[]): Submission[] {
+  const localPool = [
+    PARTY_ASSETS.birthdayPortrait,
+    PARTY_ASSETS.henGroupLandscape,
+    PARTY_ASSETS.champagneToastPortrait,
+    PARTY_ASSETS.soloSingerPortrait,
+    PARTY_ASSETS.duetCoupleLandscape,
+    PARTY_ASSETS.crewCelebrationLandscape
+  ];
+  return subs.map((s, idx) => {
+    if (s.displayMediaUrl?.includes('images.unsplash.com')) {
+      const replacement = localPool[idx % localPool.length];
+      return {
+        ...s,
+        originalMediaUrl: replacement,
+        displayMediaUrl: replacement,
+        thumbnailUrl: replacement
+      };
+    }
+    return s;
+  });
+}
+
+function hydrateEventDefaults(ev: SingShotEvent): SingShotEvent {
+  return {
+    ...ev,
+    settings: {
+      ...initialEvent.settings,
+      ...(ev.settings || {}),
+      tvWall: {
+        ...DEFAULT_TV_WALL_SETTINGS,
+        ...(ev.settings?.tvWall || {})
+      }
+    }
+  };
+}
+
 // In-memory singletons initialized from localStorage or mockData
 let currentVenue: Venue = loadFromStorage(STORAGE_KEYS.VENUE, initialVenue);
 applyThemeToDOM(currentVenue.primaryColor);
-let currentEvent: SingShotEvent = loadFromStorage(STORAGE_KEYS.EVENT, initialEvent);
-let currentSubmissions: Submission[] = loadFromStorage(STORAGE_KEYS.SUBMISSIONS, initialSubmissions);
+let currentEvent: SingShotEvent = hydrateEventDefaults(loadFromStorage(STORAGE_KEYS.EVENT, initialEvent));
+let currentSubmissions: Submission[] = sanitizeSubmissionsAssets(loadFromStorage(STORAGE_KEYS.SUBMISSIONS, initialSubmissions));
 let currentDisplays: DisplayScreen[] = loadFromStorage(STORAGE_KEYS.DISPLAYS, initialDisplays);
 let currentFeaturedId: string = loadFromStorage(STORAGE_KEYS.FEATURED_ID, initialSubmissions[0]?.id || '');
 let currentScene: DisplayScene = loadFromStorage(STORAGE_KEYS.ACTIVE_SCENE, 'SPOTLIGHT');
 let currentReports: ContentReport[] = loadFromStorage(STORAGE_KEYS.REPORTS, []);
+let currentSpotlightArrival: { submissionId: string; timestamp: number } | null = loadFromStorage(
+  STORAGE_KEYS.NEW_PHOTO_SPOTLIGHT,
+  null
+);
 
 // Undo state tracking
 interface UndoAction {
@@ -76,7 +132,7 @@ let lastModerationAction: UndoAction | null = null;
 const listeners = new Set<() => void>();
 const reactionListeners = new Set<(reaction: CrowdReactionEvent) => void>();
 const newSubmissionListeners = new Set<(submission: Submission) => void>();
-const toastListeners = new Set<(msg: string, undoable?: boolean) => void>();
+const photoSpotlightListeners = new Set<(submission: Submission) => void>();
 
 function notifyAll() {
   listeners.forEach(cb => cb());
@@ -88,28 +144,55 @@ function broadcastAction(type: string, payload?: unknown) {
   }
 }
 
+function syncAllFromStorage() {
+  currentVenue = loadFromStorage(STORAGE_KEYS.VENUE, currentVenue);
+  currentEvent = hydrateEventDefaults(loadFromStorage(STORAGE_KEYS.EVENT, currentEvent));
+  currentSubmissions = sanitizeSubmissionsAssets(loadFromStorage(STORAGE_KEYS.SUBMISSIONS, currentSubmissions));
+  currentDisplays = loadFromStorage(STORAGE_KEYS.DISPLAYS, currentDisplays);
+  currentFeaturedId = loadFromStorage(STORAGE_KEYS.FEATURED_ID, currentFeaturedId);
+  currentScene = loadFromStorage(STORAGE_KEYS.ACTIVE_SCENE, currentScene);
+  currentReports = loadFromStorage(STORAGE_KEYS.REPORTS, currentReports);
+  currentSpotlightArrival = loadFromStorage(STORAGE_KEYS.NEW_PHOTO_SPOTLIGHT, currentSpotlightArrival);
+  applyThemeToDOM(currentVenue.primaryColor);
+  notifyAll();
+}
+
 // Listen for broadcast messages from other tabs/windows
 if (broadcastChannel) {
   broadcastChannel.onmessage = (event) => {
     const { type, payload } = event.data || {};
     if (type === 'STATE_UPDATE') {
-      currentVenue = loadFromStorage(STORAGE_KEYS.VENUE, currentVenue);
-      currentEvent = loadFromStorage(STORAGE_KEYS.EVENT, currentEvent);
-      currentSubmissions = loadFromStorage(STORAGE_KEYS.SUBMISSIONS, currentSubmissions);
-      currentDisplays = loadFromStorage(STORAGE_KEYS.DISPLAYS, currentDisplays);
-      currentFeaturedId = loadFromStorage(STORAGE_KEYS.FEATURED_ID, currentFeaturedId);
-      currentScene = loadFromStorage(STORAGE_KEYS.ACTIVE_SCENE, currentScene);
-      currentReports = loadFromStorage(STORAGE_KEYS.REPORTS, currentReports);
-      applyThemeToDOM(currentVenue.primaryColor);
-      notifyAll();
+      syncAllFromStorage();
     } else if (type === 'NEW_SUBMISSION' && payload) {
       newSubmissionListeners.forEach(cb => cb(payload as Submission));
+    } else if (type === 'PHOTO_SPOTLIGHT' && payload) {
+      photoSpotlightListeners.forEach(cb => cb(payload as Submission));
     } else if (type === 'REACTION' && payload) {
       reactionListeners.forEach(cb => cb(payload as CrowdReactionEvent));
     } else if (type === 'SFX' && typeof payload === 'string') {
       playSoundEffect(payload as Parameters<typeof playSoundEffect>[0]);
     }
   };
+}
+
+// Also listen to native storage events for resilient cross-tab recovery
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key && e.key.startsWith('singshot_')) {
+      syncAllFromStorage();
+      if (e.key === STORAGE_KEYS.NEW_PHOTO_SPOTLIGHT && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue) as { submissionId: string; timestamp: number };
+          const sub = currentSubmissions.find(s => s.id === parsed.submissionId);
+          if (sub && sub.eventId === currentEvent.id) {
+            photoSpotlightListeners.forEach(cb => cb(sub));
+          }
+        } catch {
+          // ignore parse failure
+        }
+      }
+    }
+  });
 }
 
 export const store = {
@@ -224,7 +307,9 @@ export const store = {
   },
 
   nextStagePhoto() {
-    const approved = currentSubmissions.filter(s => s.moderationStatus === 'APPROVED');
+    const approved = currentSubmissions.filter(
+      s => s.eventId === currentEvent.id && s.moderationStatus === 'APPROVED'
+    );
     if (approved.length <= 1) return;
     const currentIndex = approved.findIndex(s => s.id === currentFeaturedId);
     const nextIndex = (currentIndex + 1) % approved.length;
@@ -235,7 +320,9 @@ export const store = {
   },
 
   prevStagePhoto() {
-    const approved = currentSubmissions.filter(s => s.moderationStatus === 'APPROVED');
+    const approved = currentSubmissions.filter(
+      s => s.eventId === currentEvent.id && s.moderationStatus === 'APPROVED'
+    );
     if (approved.length <= 1) return;
     const currentIndex = approved.findIndex(s => s.id === currentFeaturedId);
     const prevIndex = (currentIndex - 1 + approved.length) % approved.length;
@@ -263,13 +350,15 @@ export const store = {
       timestamp: Date.now()
     };
 
+    let approvedSub: Submission | undefined;
     currentSubmissions = currentSubmissions.map(sub => {
       if (sub.id === id) {
-        return {
+        approvedSub = {
           ...sub,
           moderationStatus: 'APPROVED',
           approvedAt: Date.now()
         };
+        return approvedSub;
       }
       return sub;
     });
@@ -277,6 +366,18 @@ export const store = {
     currentEvent.metrics.approvedCount += 1;
     saveToStorage(STORAGE_KEYS.SUBMISSIONS, currentSubmissions);
     saveToStorage(STORAGE_KEYS.EVENT, currentEvent);
+
+    if (approvedSub && approvedSub.eventId === currentEvent.id) {
+      if (currentScene === 'STANDBY') {
+        currentScene = 'SPOTLIGHT';
+        saveToStorage(STORAGE_KEYS.ACTIVE_SCENE, currentScene);
+      }
+      currentSpotlightArrival = { submissionId: approvedSub.id, timestamp: Date.now() };
+      saveToStorage(STORAGE_KEYS.NEW_PHOTO_SPOTLIGHT, currentSpotlightArrival);
+      broadcastAction('PHOTO_SPOTLIGHT', approvedSub);
+      photoSpotlightListeners.forEach(cb => cb(approvedSub!));
+    }
+
     broadcastAction('STATE_UPDATE');
     broadcastAction('SFX', 'tap');
     playSoundEffect('tap');
@@ -329,9 +430,11 @@ export const store = {
       };
     }
 
+    let featuredSub: Submission | undefined;
     currentSubmissions = currentSubmissions.map(sub => {
       if (sub.id === id) {
-        return { ...sub, moderationStatus: 'APPROVED', featuredAt: Date.now() };
+        featuredSub = { ...sub, moderationStatus: 'APPROVED', featuredAt: Date.now() };
+        return featuredSub;
       }
       return sub;
     });
@@ -342,6 +445,13 @@ export const store = {
     saveToStorage(STORAGE_KEYS.SUBMISSIONS, currentSubmissions);
     saveToStorage(STORAGE_KEYS.FEATURED_ID, currentFeaturedId);
     saveToStorage(STORAGE_KEYS.ACTIVE_SCENE, currentScene);
+
+    if (recordUndo && featuredSub && featuredSub.eventId === currentEvent.id) {
+      currentSpotlightArrival = { submissionId: featuredSub.id, timestamp: Date.now() };
+      saveToStorage(STORAGE_KEYS.NEW_PHOTO_SPOTLIGHT, currentSpotlightArrival);
+      broadcastAction('PHOTO_SPOTLIGHT', featuredSub);
+      photoSpotlightListeners.forEach(cb => cb(featuredSub!));
+    }
 
     broadcastAction('STATE_UPDATE');
     broadcastAction('SFX', 'flash');
@@ -647,9 +757,54 @@ export const store = {
 
   setScene(scene: DisplayScene) {
     currentScene = scene;
+    currentEvent = {
+      ...currentEvent,
+      partyEnded: scene === 'CLOSING_TIME'
+    };
+    saveToStorage(STORAGE_KEYS.ACTIVE_SCENE, currentScene);
+    saveToStorage(STORAGE_KEYS.EVENT, currentEvent);
+    broadcastAction('STATE_UPDATE');
+    notifyAll();
+  },
+
+  setPartyEnded(ended: boolean) {
+    currentEvent = { ...currentEvent, partyEnded: ended };
+    currentScene = ended ? 'CLOSING_TIME' : 'SPOTLIGHT';
+    saveToStorage(STORAGE_KEYS.EVENT, currentEvent);
     saveToStorage(STORAGE_KEYS.ACTIVE_SCENE, currentScene);
     broadcastAction('STATE_UPDATE');
     notifyAll();
+  },
+
+  updateTVWallSettings(partial: Partial<TVWallSettings>) {
+    const existing = currentEvent.settings?.tvWall || DEFAULT_TV_WALL_SETTINGS;
+    currentEvent = {
+      ...currentEvent,
+      settings: {
+        ...currentEvent.settings,
+        tvWall: {
+          ...existing,
+          ...partial
+        }
+      }
+    };
+    saveToStorage(STORAGE_KEYS.EVENT, currentEvent);
+    broadcastAction('STATE_UPDATE');
+    notifyAll();
+  },
+
+  triggerPhotoSpotlight(submissionId: string) {
+    const target = currentSubmissions.find(s => s.id === submissionId && s.eventId === currentEvent.id);
+    if (!target) return;
+    currentSpotlightArrival = { submissionId: target.id, timestamp: Date.now() };
+    saveToStorage(STORAGE_KEYS.NEW_PHOTO_SPOTLIGHT, currentSpotlightArrival);
+    broadcastAction('PHOTO_SPOTLIGHT', target);
+    photoSpotlightListeners.forEach(cb => cb(target));
+    notifyAll();
+  },
+
+  reconcileFromStorage() {
+    syncAllFromStorage();
   },
 
   setBackgroundMode(mode: SingShotEvent['backgroundMode']) {
@@ -660,7 +815,7 @@ export const store = {
   },
 
   updateEvent(updated: Partial<SingShotEvent>) {
-    currentEvent = { ...currentEvent, ...updated };
+    currentEvent = hydrateEventDefaults({ ...currentEvent, ...updated });
     saveToStorage(STORAGE_KEYS.EVENT, currentEvent);
     broadcastAction('STATE_UPDATE');
     notifyAll();
@@ -717,10 +872,10 @@ export const store = {
    */
   generateDemoGuest() {
     const names = [
-      { name: 'Natasha & Liv', group: 'Soho Saturday Crew', occ: 'SOHO_SATURDAY' as OccasionType, msg: 'Living for this Soho vibe! Don’t Stop Believin’ next! 🔥', img: 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=900&q=80' },
-      { name: 'Kieran', group: 'Birthday Boy VIP', occ: 'BIRTHDAY' as OccasionType, msg: 'Celebrating big in London! Another round for Table 6! 🍸', img: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=900&q=80' },
-      { name: 'Zara & Maya', group: 'Karaoke Queens', occ: 'MAIN_CHARACTER' as OccasionType, msg: 'We came, we sang, we conquered London Karaoke Club! ✨👑', img: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=900&q=80' },
-      { name: 'Dev Team Soho', group: 'Tech Friday', occ: 'CORPORATE' as OccasionType, msg: 'Deploy on Friday, sing Queen on Friday night! 🎤💻', img: 'https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=900&q=80' }
+      { name: 'Natasha & Liv', group: 'Soho Saturday Crew', occ: 'SOHO_SATURDAY' as OccasionType, msg: 'Living for this Soho vibe! Don’t Stop Believin’ next! 🔥', img: PARTY_ASSETS.birthdayPortrait },
+      { name: 'Kieran', group: 'Birthday Boy VIP', occ: 'BIRTHDAY' as OccasionType, msg: 'Celebrating big in London! Another round for Table 6! 🍸', img: PARTY_ASSETS.soloSingerPortrait },
+      { name: 'Zara & Maya', group: 'Karaoke Queens', occ: 'MAIN_CHARACTER' as OccasionType, msg: 'We came, we sang, we conquered London Karaoke Club! ✨👑', img: PARTY_ASSETS.henGroupLandscape },
+      { name: 'Dev Team Soho', group: 'Tech Friday', occ: 'CORPORATE' as OccasionType, msg: 'Deploy on Friday, sing Queen on Friday night! 🎤💻', img: PARTY_ASSETS.crewCelebrationLandscape }
     ];
 
     const pick = names[Math.floor(Math.random() * names.length)];
@@ -783,10 +938,17 @@ export const store = {
     return () => {
       newSubmissionListeners.delete(listener);
     };
+  },
+
+  onPhotoSpotlight(listener: (sub: Submission) => void) {
+    photoSpotlightListeners.add(listener);
+    return () => {
+      photoSpotlightListeners.delete(listener);
+    };
   }
 };
 
-// React Hook to consume live store state
+// React Hook to consume live store state with party-specific photo isolation
 export function useSingShot() {
   const [, setTick] = useState(0);
 
@@ -797,15 +959,17 @@ export function useSingShot() {
     return unsub;
   }, []);
 
+  const activeEvent = store.getEvent();
   const allSubmissions = store.getSubmissions();
+  const partySubmissions = allSubmissions.filter(s => s.eventId === activeEvent.id);
 
   return {
     venue: store.getVenue(),
-    event: store.getEvent(),
-    submissions: allSubmissions,
-    approvedSubmissions: allSubmissions.filter(s => s.moderationStatus === 'APPROVED'),
-    waitingSubmissions: allSubmissions.filter(s => s.moderationStatus === 'WAITING'),
-    rejectedSubmissions: allSubmissions.filter(s => s.moderationStatus === 'REJECTED'),
+    event: activeEvent,
+    submissions: partySubmissions,
+    approvedSubmissions: partySubmissions.filter(s => s.moderationStatus === 'APPROVED'),
+    waitingSubmissions: partySubmissions.filter(s => s.moderationStatus === 'WAITING'),
+    rejectedSubmissions: partySubmissions.filter(s => s.moderationStatus === 'REJECTED'),
     displays: store.getDisplays(),
     featuredId: store.getFeaturedId(),
     featuredSubmission: store.getFeaturedSubmission(),

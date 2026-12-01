@@ -5,35 +5,83 @@ import { HostTabletMode } from './components/host/HostTabletMode';
 import { ModeratorDashboard } from './components/moderator/ModeratorDashboard';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { useSingShot } from './services/store';
-import { Tv, Tablet, Smartphone, ShieldCheck, Settings, Layers, Maximize2 } from 'lucide-react';
+import { Tv, Tablet, Smartphone, ShieldCheck, Settings, Layers } from 'lucide-react';
 
-export type AppMode = 'tv' | 'host' | 'guest' | 'moderator' | 'admin' | 'split';
+export type AppMode = 'tv' | 'wall' | 'host' | 'guest' | 'moderator' | 'admin' | 'split';
+
+function getInitialAppMode(): { mode: AppMode; isDirectWallRoute: boolean } {
+  if (typeof window === 'undefined') {
+    return { mode: 'split', isDirectWallRoute: false };
+  }
+  const pathname = window.location.pathname.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const urlMode = params.get('mode') as AppMode | null;
+
+  if (urlMode === 'wall' || params.get('obs') === 'true') {
+    return { mode: 'wall', isDirectWallRoute: true };
+  }
+  if (urlMode && ['tv', 'host', 'guest', 'moderator', 'admin', 'split'].includes(urlMode)) {
+    return { mode: urlMode, isDirectWallRoute: urlMode === 'tv' };
+  }
+  if (pathname === '/wall' || pathname.startsWith('/wall/')) {
+    return { mode: 'wall', isDirectWallRoute: true };
+  }
+  return { mode: 'split', isDirectWallRoute: false };
+}
 
 export function App() {
-  const [mode, setMode] = useState<AppMode>('split');
-  const [isFullscreenTV, setIsFullscreenTV] = useState(false);
+  const initial = getInitialAppMode();
+  const [mode, setMode] = useState<AppMode>(initial.mode);
+  const [previousMode, setPreviousMode] = useState<AppMode>('admin');
   const { venue } = useSingShot();
 
-  // Check URL query param for direct routing (e.g. ?mode=tv or ?mode=guest)
+  // Sync URL popstate for /wall and query param routing
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const urlMode = params.get('mode') as AppMode;
-      if (urlMode && ['tv', 'host', 'guest', 'moderator', 'admin', 'split'].includes(urlMode)) {
-        setMode(urlMode);
-      }
-    }
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const next = getInitialAppMode();
+      setMode(next.mode);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const handleToggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-      setIsFullscreenTV(true);
-    } else {
-      document.exitFullscreen().catch(() => {});
-      setIsFullscreenTV(false);
+  // Silent Escape key exit when previewing TV Wall from within Admin/Multiview
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (mode !== 'tv' && mode !== 'wall') return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isDirectPath =
+        window.location.pathname.toLowerCase().startsWith('/wall') ||
+        new URLSearchParams(window.location.search).get('obs') === 'true';
+      if (e.key === 'Escape' && !isDirectPath) {
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+        setMode(previousMode === 'tv' || previousMode === 'wall' ? 'admin' : previousMode);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mode, previousMode]);
+
+  const switchMode = (nextMode: AppMode) => {
+    if (nextMode === 'tv' || nextMode === 'wall') {
+      setPreviousMode(mode);
     }
+    setMode(nextMode);
   };
+
+  // Dedicated full-screen 16:9 /wall and standalone TV broadcast with zero navigation or scrollbars
+  if (mode === 'wall' || mode === 'tv') {
+    return (
+      <div className="w-screen h-screen overflow-hidden bg-[#0B0B0F] text-neutral-100 font-sans">
+        <TVDisplay isStandalone={true} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans">
@@ -58,7 +106,7 @@ export function App() {
         <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800/90">
           <button
             id="nav-split-mode"
-            onClick={() => setMode('split')}
+            onClick={() => switchMode('split')}
             className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
               mode === 'split'
                 ? 'bg-zinc-100 text-zinc-950 font-black shadow-none border border-zinc-200'
@@ -71,20 +119,16 @@ export function App() {
 
           <button
             id="nav-tv-mode"
-            onClick={() => setMode('tv')}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
-              mode === 'tv'
-                ? 'bg-zinc-100 text-zinc-950 font-black shadow-none border border-zinc-200'
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60'
-            }`}
+            onClick={() => switchMode('wall')}
+            className="px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60"
           >
             <Tv className="w-3.5 h-3.5" />
-            <span>TV (16:9)</span>
+            <span>TV Wall (/wall)</span>
           </button>
 
           <button
             id="nav-host-mode"
-            onClick={() => setMode('host')}
+            onClick={() => switchMode('host')}
             className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
               mode === 'host'
                 ? 'bg-zinc-100 text-zinc-950 font-black shadow-none border border-zinc-200'
@@ -97,7 +141,7 @@ export function App() {
 
           <button
             id="nav-guest-mode"
-            onClick={() => setMode('guest')}
+            onClick={() => switchMode('guest')}
             className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
               mode === 'guest'
                 ? 'bg-zinc-100 text-zinc-950 font-black shadow-none border border-zinc-200'
@@ -110,7 +154,7 @@ export function App() {
 
           <button
             id="nav-mod-mode"
-            onClick={() => setMode('moderator')}
+            onClick={() => switchMode('moderator')}
             className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
               mode === 'moderator'
                 ? 'bg-zinc-100 text-zinc-950 font-black shadow-none border border-zinc-200'
@@ -123,7 +167,7 @@ export function App() {
 
           <button
             id="nav-admin-mode"
-            onClick={() => setMode('admin')}
+            onClick={() => switchMode('admin')}
             className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
               mode === 'admin'
                 ? 'bg-zinc-100 text-zinc-950 font-black shadow-none border border-zinc-200'
@@ -141,28 +185,11 @@ export function App() {
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span>BROADCAST ACTIVE</span>
           </div>
-
-          {mode === 'tv' && (
-            <button
-              onClick={handleToggleFullscreen}
-              className="p-2 rounded-md bg-zinc-900 text-zinc-300 hover:text-white border border-zinc-800 hover:bg-zinc-800 transition cursor-pointer"
-              title="Toggle Fullscreen 1080p"
-            >
-              <Maximize2 className="w-4 h-4" />
-            </button>
-          )}
         </div>
       </header>
 
       {/* Primary View Container */}
       <main className="flex-1 flex flex-col">
-        {/* MODE 1: FULL 16:9 TELEVISION PRESENTATION */}
-        {mode === 'tv' && (
-          <div className="flex-1 flex items-center justify-center p-2 md:p-6 bg-black">
-            <TVDisplay isStandalone={true} />
-          </div>
-        )}
-
         {/* MODE 2: HOST TABLET SURFACE */}
         {mode === 'host' && <HostTabletMode />}
 
@@ -175,7 +202,7 @@ export function App() {
         {/* MODE 5: ADMIN & VENUE SAAS DASHBOARD */}
         {mode === 'admin' && (
           <AdminDashboard 
-            onSwitchMode={(newMode) => setMode(newMode as AppMode)} 
+            onSwitchMode={(newMode) => switchMode(newMode as AppMode)} 
           />
         )}
 
@@ -200,7 +227,7 @@ export function App() {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setMode('tv')}
+                  onClick={() => switchMode('wall')}
                   className="px-3.5 py-1.5 rounded-xl bg-amber-400 text-black font-extrabold text-xs uppercase flex items-center gap-1.5 cursor-pointer shadow"
                 >
                   <Tv className="w-3.5 h-3.5" /> Fullscreen TV

@@ -3,11 +3,12 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Sparkles, Copy, Check, Share2, Maximize2, QrCode, ExternalLink } from 'lucide-react';
 import { useSingShot } from '../../services/store';
 
-export type SessionQRVariant = 'tv-badge' | 'tv-card' | 'mobile-inline' | 'modal';
+export type SessionQRVariant = 'tv-badge' | 'tv-card' | 'tv-wall' | 'mobile-inline' | 'modal';
 
 interface SessionQRCodeProps {
   variant?: SessionQRVariant;
   jumbo?: boolean;
+  size?: number;
   onToggleJumbo?: () => void;
   onExpand?: () => void;
   focusId?: string;
@@ -68,8 +69,8 @@ export function useCurrentSessionJoinUrl(): {
 
       params.set('session', sessionSlug);
 
-      const joinUrl = `${current.origin}${current.pathname}?${params.toString()}`;
-      const displayPath = `${current.host}?mode=guest&event=${event.slug}`;
+      const joinUrl = `${current.origin}/?${params.toString()}`;
+      const displayPath = `${current.host}/?mode=guest&event=${event.slug}`;
 
       return {
         joinUrl,
@@ -90,6 +91,7 @@ export function useCurrentSessionJoinUrl(): {
 export const SessionQRCode: React.FC<SessionQRCodeProps> = ({
   variant = 'tv-badge',
   jumbo = false,
+  size,
   onToggleJumbo,
   onExpand,
   focusId,
@@ -165,6 +167,53 @@ export const SessionQRCode: React.FC<SessionQRCodeProps> = ({
           </span>
           <span className="text-[10px] font-mono font-bold text-neutral-400 tracking-tight mt-0.5 truncate max-w-[155px]">
             {event.slug} · LIVE
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // VARIANT 1B: PREMIUM TV PHOTO WALL COMPACT HIGH-CONTRAST PANEL
+  if (variant === 'tv-wall') {
+    const qrPixelSize = size ?? (jumbo ? 168 : 132);
+    return (
+      <div
+        id={focusId || 'tv-wall-qr-panel'}
+        data-tv-focus="true"
+        role="button"
+        tabIndex={0}
+        onClick={onToggleJumbo}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onToggleJumbo?.();
+          }
+        }}
+        className={`flex items-center gap-4 p-3 rounded-2xl bg-[#0B0B0F]/95 border border-[#FACC15]/55 shadow-[0_12px_40px_rgba(0,0,0,0.85)] backdrop-blur-md shrink-0 cursor-pointer transition-transform duration-200 hover:scale-[1.02] ${className}`}
+        title={`Scan to join ${event.name}`}
+      >
+        <div className="p-2 bg-white rounded-xl shrink-0">
+          <QRCodeSVG
+            value={joinUrl}
+            size={qrPixelSize}
+            level="M"
+            bgColor="#ffffff"
+            fgColor="#0B0B0F"
+            marginSize={1}
+            title={`Join ${event.name}`}
+          />
+        </div>
+        <div className="flex flex-col text-left pr-1.5 max-w-[165px]">
+          <span className="text-[11px] font-display font-black tracking-[0.14em] uppercase text-[#FACC15]">
+            {venue.logoText || 'LKC'} LIVE
+          </span>
+          <span className="text-sm font-display font-black text-white leading-snug tracking-tight mt-0.5">
+            SCAN. SNAP.
+            <br />
+            SEE YOURSELF ON SCREEN.
+          </span>
+          <span className="text-[11px] font-medium text-zinc-400 mt-1.5 truncate">
+            {event.roomName || venue.area || 'Main Lounge'}
           </span>
         </div>
       </div>

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { useSingShot } from '../../services/store';
+import { useSingShot, DEFAULT_TV_WALL_SETTINGS } from '../../services/store';
+import { TVWallLayout, TVWallTransitionSpeed } from '../../types';
+import { TVDisplay } from '../tv/TVDisplay';
 import { QRCodeSVG } from 'qrcode.react';
 import { BRAND_COLOR_PRESETS, generateClubInitials, getContrastTextColor } from '../../utils/theme';
 import { 
@@ -23,17 +25,65 @@ import {
   Eye,
   CameraOff,
   Check,
-  Building2,
-  Paintbrush
+  Paintbrush,
+  Play,
+  Pause,
+  Maximize2,
+  LayoutGrid,
+  Copy,
+  Sliders,
+  Zap,
+  MonitorPlay
 } from 'lucide-react';
 
 interface AdminDashboardProps {
-  onSwitchMode: (mode: 'tv' | 'host' | 'guest' | 'moderator' | 'split') => void;
+  onSwitchMode: (mode: 'tv' | 'wall' | 'host' | 'guest' | 'moderator' | 'split') => void;
 }
 
+const TV_WALL_LAYOUT_OPTIONS: { id: TVWallLayout; label: string; description: string }[] = [
+  { id: 'mosaic', label: 'Live Mosaic', description: 'Adaptive multi-photo grid matching portrait & landscape frames' },
+  { id: 'spotlight', label: 'Spotlight', description: 'One prominent featured photograph paired with companion moments' },
+  { id: 'polaroid', label: 'Polaroid Wall', description: 'Tactile overlapping archival prints with subtle ambient drift' },
+  { id: 'cinema', label: 'Cinema Mode', description: 'Full-scale individual presentation with gentle slow-motion push' },
+  { id: 'magazine', label: 'Magazine Collage', description: 'Asymmetrical editorial spread with Soho gold rule accents' },
+];
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) => {
-  const { event, venue, approvedSubmissions, waitingSubmissions, rejectedSubmissions, featuredSubmission, displays, store } = useSingShot();
-  const [activeTab, setActiveTab] = useState<'TONIGHT' | 'EVENTS' | 'DISPLAYS' | 'THEMES' | 'ANALYTICS' | 'QR_STUDIO' | 'SETTINGS'>('TONIGHT');
+  const { event, venue, approvedSubmissions, waitingSubmissions, featuredSubmission, displays, store } = useSingShot();
+  const [activeTab, setActiveTab] = useState<'TONIGHT' | 'TV_WALL' | 'EVENTS' | 'DISPLAYS' | 'THEMES' | 'ANALYTICS' | 'QR_STUDIO' | 'SETTINGS'>('TONIGHT');
+  const [inlineToast, setInlineToast] = useState<string | null>(null);
+  const [wallUrlCopied, setWallUrlCopied] = useState(false);
+
+  const tvWall = {
+    ...DEFAULT_TV_WALL_SETTINGS,
+    ...(event.settings?.tvWall || {}),
+  };
+
+  const showNotice = (msg: string) => {
+    setInlineToast(msg);
+    setTimeout(() => setInlineToast(null), 3000);
+  };
+
+  const handleOpenFullscreenWall = () => {
+    if (typeof document !== 'undefined' && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+    onSwitchMode('wall');
+  };
+
+  const handleToggleLayoutEnabled = (layoutId: TVWallLayout) => {
+    const current = tvWall.enabledLayouts || ['mosaic', 'spotlight', 'polaroid', 'cinema', 'magazine'];
+    const isEnabled = current.includes(layoutId);
+    if (isEnabled && current.length <= 1) {
+      showNotice('Keep at least one layout enabled for the TV Photo Wall.');
+      return;
+    }
+    const next = isEnabled
+      ? current.filter((l) => l !== layoutId)
+      : [...current, layoutId];
+    const nextFixed = next.includes(tvWall.fixedLayout) ? tvWall.fixedLayout : next[0];
+    store.updateTVWallSettings({ enabledLayouts: next, fixedLayout: nextFixed });
+  };
 
   // Event form edit state
   const [eventName, setEventName] = useState(event.name);
@@ -102,7 +152,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
       guestOfHonour,
       tickerMessages: [ticker1, ticker2, ...event.tickerMessages.slice(2)]
     });
-    alert('Event settings updated and synchronized with live displays!');
+    showNotice('Event settings updated and synchronized with live displays.');
   };
 
   return (
@@ -136,10 +186,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
         {/* Fast Action Launchers */}
         <div className="flex items-center gap-2">
           <button
-            onClick={() => onSwitchMode('tv')}
+            onClick={handleOpenFullscreenWall}
             className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs uppercase flex items-center gap-1.5 shadow-[0_0_15px_rgba(234,179,8,0.3)] cursor-pointer transition"
           >
-            <Tv className="w-4 h-4" /> Open TV (16:9)
+            <Tv className="w-4 h-4" /> Launch TV Wall (/wall)
           </button>
           <button
             onClick={() => onSwitchMode('host')}
@@ -172,6 +222,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
       <nav className="px-8 border-b border-neutral-800 bg-neutral-900/40 flex items-center gap-1 overflow-x-auto no-scrollbar">
         {[
           { id: 'TONIGHT', label: 'Tonight Live', icon: Radio },
+          { id: 'TV_WALL', label: 'TV Photo Wall', icon: MonitorPlay },
           { id: 'EVENTS', label: 'Event Setup', icon: Calendar },
           { id: 'DISPLAYS', label: 'Displays & OBS', icon: Tv },
           { id: 'THEMES', label: 'Themes & Branding', icon: Palette },
@@ -199,6 +250,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
 
       {/* Main Tab Views */}
       <main className="flex-1 p-8 max-w-7xl mx-auto w-full">
+        {inlineToast && (
+          <div className="mb-6 px-4 py-3 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            <span>{inlineToast}</span>
+          </div>
+        )}
         {/* TAB 1: TONIGHT LIVE CONTROL CENTER */}
         {activeTab === 'TONIGHT' && (
           <div className="space-y-8">
@@ -280,10 +337,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                     </h2>
                   </div>
                   <button
-                    onClick={() => onSwitchMode('tv')}
+                    onClick={handleOpenFullscreenWall}
                     className="text-xs font-bold text-amber-400 hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    View 1080p Stream <ExternalLink className="w-3.5 h-3.5" />
+                    Full-Screen Preview <ExternalLink className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
@@ -390,6 +447,363 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
           </div>
         )}
 
+        {/* TAB 1B: TV PHOTO WALL CONTROLS & LIVE 16:9 PREVIEW */}
+        {activeTab === 'TV_WALL' && (
+          <div className="space-y-8">
+            {/* Top Bar: Title + Pause/Resume + Full-Screen Preview */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-neutral-800">
+              <div>
+                <h2 className="text-xl font-display font-extrabold text-white">
+                  TV Photo Wall Control (/wall)
+                </h2>
+                <p className="text-xs text-neutral-400 mt-1">
+                  Configure layouts, pacing, titles, and live stage state for the 16:9 venue screens. Changes update connected TVs immediately.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => store.updateTVWallSettings({ isPaused: !tvWall.isPaused })}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center gap-2 border transition cursor-pointer ${
+                    tvWall.isPaused
+                      ? 'bg-[#FACC15] text-[#0B0B0F] border-[#FACC15]'
+                      : 'bg-neutral-900 hover:bg-neutral-800 text-white border-neutral-700'
+                  }`}
+                >
+                  {tvWall.isPaused ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4" />}
+                  {tvWall.isPaused ? 'Resume Slideshow' : 'Pause Slideshow'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenFullscreenWall}
+                  className="px-4 py-2.5 rounded-xl bg-[#FACC15] hover:bg-yellow-300 text-[#0B0B0F] font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer transition"
+                >
+                  <Maximize2 className="w-4 h-4" /> Full-Screen Preview
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              {/* Left 5 Cols: Settings Controls */}
+              <div className="lg:col-span-5 space-y-6">
+                {/* Layout Selection Mode: Automatic vs Fixed */}
+                <div className="p-5 rounded-2xl bg-[#0B0B0F] border border-neutral-800 space-y-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#FACC15]">
+                    <LayoutGrid className="w-4 h-4" /> Layout Selection Mode
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => store.updateTVWallSettings({ layoutMode: 'auto' })}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold uppercase tracking-wider border transition cursor-pointer ${
+                        tvWall.layoutMode === 'auto'
+                          ? 'bg-[#FACC15] text-[#0B0B0F] border-[#FACC15] font-extrabold'
+                          : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                      }`}
+                    >
+                      Automatic Rotation
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => store.updateTVWallSettings({ layoutMode: 'fixed' })}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold uppercase tracking-wider border transition cursor-pointer ${
+                        tvWall.layoutMode === 'fixed'
+                          ? 'bg-[#FACC15] text-[#0B0B0F] border-[#FACC15] font-extrabold'
+                          : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                      }`}
+                    >
+                      Fixed Layout
+                    </button>
+                  </div>
+
+                  {tvWall.layoutMode === 'fixed' && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-[11px] font-bold uppercase text-neutral-400">
+                        Active Fixed Layout
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {TV_WALL_LAYOUT_OPTIONS.map((item) => {
+                          const isSelected = tvWall.fixedLayout === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                store.updateTVWallSettings({
+                                  fixedLayout: item.id,
+                                  enabledLayouts: tvWall.enabledLayouts.includes(item.id)
+                                    ? tvWall.enabledLayouts
+                                    : [...tvWall.enabledLayouts, item.id],
+                                })
+                              }
+                              className={`px-3 py-2 rounded-xl text-xs font-bold text-left border transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FACC15]/15 border-[#FACC15] text-[#FACC15]'
+                                  : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:border-neutral-700'
+                              }`}
+                            >
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Enable / Disable Individual Layouts */}
+                  <div className="space-y-2 pt-2 border-t border-neutral-800/80">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase text-neutral-400">
+                        Enabled Rotation Layouts
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums text-neutral-500">
+                        {tvWall.enabledLayouts.length}/5 active
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {TV_WALL_LAYOUT_OPTIONS.map((item) => {
+                        const checked = tvWall.enabledLayouts.includes(item.id);
+                        return (
+                          <label
+                            key={item.id}
+                            className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
+                              checked
+                                ? 'bg-neutral-900/90 border-neutral-700 text-white'
+                                : 'bg-neutral-950 border-neutral-900 text-neutral-500'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => handleToggleLayoutEnabled(item.id)}
+                              className="mt-0.5 accent-[#FACC15] w-4 h-4 rounded cursor-pointer"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold">{item.label}</div>
+                              <div className="text-[11px] text-neutral-400 leading-snug">
+                                {item.description}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pacing, Transition Speed & Event Title */}
+                <div className="p-5 rounded-2xl bg-[#0B0B0F] border border-neutral-800 space-y-5">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#FACC15]">
+                    <Sliders className="w-4 h-4" /> Timing & Appearance
+                  </div>
+
+                  {/* Transition Speed */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-neutral-300">Transition Speed</div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['fast', 'smooth', 'cinematic'] as TVWallTransitionSpeed[]).map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          onClick={() => store.updateTVWallSettings({ transitionSpeed: spd })}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold capitalize border transition cursor-pointer ${
+                            tvWall.transitionSpeed === spd
+                              ? 'bg-[#FACC15] text-[#0B0B0F] border-[#FACC15] font-extrabold'
+                              : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                          }`}
+                        >
+                          {spd}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Photo Display Duration */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-neutral-300">Photo Display Duration</span>
+                      <span className="font-mono font-bold text-[#FACC15] tabular-nums">
+                        {tvWall.photoDurationSeconds}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={15}
+                      step={1}
+                      value={tvWall.photoDurationSeconds}
+                      onChange={(e) =>
+                        store.updateTVWallSettings({ photoDurationSeconds: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#FACC15] cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] font-mono text-neutral-500 tabular-nums">
+                      <span>5s</span>
+                      <span>8s</span>
+                      <span>12s</span>
+                      <span>15s</span>
+                    </div>
+                  </div>
+
+                  {/* Layout Auto-Rotation Interval */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-neutral-300">Layout Rotation Interval</span>
+                      <span className="font-mono font-bold text-[#FACC15] tabular-nums">
+                        {tvWall.layoutRotationSeconds}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={15}
+                      max={20}
+                      step={1}
+                      value={tvWall.layoutRotationSeconds}
+                      onChange={(e) =>
+                        store.updateTVWallSettings({ layoutRotationSeconds: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#FACC15] cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] font-mono text-neutral-500 tabular-nums">
+                      <span>15s</span>
+                      <span>18s</span>
+                      <span>20s</span>
+                    </div>
+                  </div>
+
+                  {/* Show / Hide Event Title Toggle */}
+                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-neutral-900 border border-neutral-800 cursor-pointer">
+                    <div>
+                      <div className="text-xs font-bold text-white">Show Event Title on Wall</div>
+                      <div className="text-[11px] text-neutral-400">
+                        Displays "{event.name}" beside the venue logo
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={tvWall.showEventTitle}
+                      onChange={(e) =>
+                        store.updateTVWallSettings({ showEventTitle: e.target.checked })
+                      }
+                      className="accent-[#FACC15] w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Right 7 Cols: Live Scaled 16:9 Preview + Quick Broadcast Actions */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="p-4 rounded-2xl bg-[#0B0B0F] border border-neutral-800 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-neutral-300 flex items-center gap-2">
+                      <Eye className="w-4 h-4 text-[#FACC15]" /> Live 16:9 Wall Preview
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenFullscreenWall}
+                      className="text-xs font-bold text-[#FACC15] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      Open Full-Screen <Maximize2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="rounded-xl overflow-hidden border border-neutral-800 bg-[#0B0B0F]">
+                    <TVDisplay isStandalone={false} isPreview={true} />
+                  </div>
+                </div>
+
+                {/* Party State & Spotlight Testing */}
+                <div className="p-5 rounded-2xl bg-[#0B0B0F] border border-neutral-800 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-[#FACC15] flex items-center gap-2">
+                      <Zap className="w-4 h-4" /> Screen State & Broadcast Link
+                    </div>
+                    <span className="text-xs font-mono text-neutral-400 tabular-nums">
+                      {approvedSubmissions.length} approved photos
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        store.setPartyEnded(false);
+                        store.setScene('SPOTLIGHT');
+                      }}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold uppercase border transition cursor-pointer ${
+                        !event.partyEnded && event.starOfNight.status !== 'REVEALING'
+                          ? 'bg-neutral-800 border-[#FACC15] text-[#FACC15]'
+                          : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:border-neutral-700'
+                      }`}
+                    >
+                      Active Wall
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => store.setScene('STANDBY')}
+                      className="py-2.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-bold uppercase text-neutral-300 transition cursor-pointer"
+                    >
+                      Welcome Screen
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => store.setPartyEnded(!event.partyEnded)}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold uppercase border transition cursor-pointer ${
+                        event.partyEnded
+                          ? 'bg-red-950/70 border-red-500/60 text-red-300'
+                          : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-300'
+                      }`}
+                    >
+                      {event.partyEnded ? 'Reopen Party' : 'End Party'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={approvedSubmissions.length === 0}
+                      onClick={() => {
+                        const sample = featuredSubmission || approvedSubmissions[0];
+                        if (sample) {
+                          store.triggerPhotoSpotlight(sample.id);
+                          showNotice(`Triggered 5-second spotlight for ${sample.firstName}.`);
+                        }
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-neutral-900 hover:bg-[#FACC15] hover:text-[#0B0B0F] border border-neutral-800 text-xs font-bold uppercase text-white transition cursor-pointer disabled:opacity-40"
+                    >
+                      Test 5s Spotlight
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-neutral-950 border border-neutral-800">
+                    <span className="text-xs font-mono text-zinc-300 truncate select-all">
+                      {typeof window !== 'undefined'
+                        ? `${window.location.origin}/wall?event=${event.slug}`
+                        : `/wall?event=${event.slug}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = `${window.location.origin}/wall?event=${event.slug}`;
+                        navigator.clipboard?.writeText(url).catch(() => {});
+                        setWallUrlCopied(true);
+                        setTimeout(() => setWallUrlCopied(false), 2000);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-[#FACC15] flex items-center gap-1.5 shrink-0 cursor-pointer transition"
+                    >
+                      {wallUrlCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {wallUrlCopied ? 'Copied' : 'Copy /wall URL'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* TAB 2: EVENT SETUP */}
         {activeTab === 'EVENTS' && (
           <form onSubmit={handleSaveEvent} className="max-w-2xl glass-panel p-8 rounded-3xl border border-neutral-800 space-y-6">
@@ -488,7 +902,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
 
                   <div className="pt-2 flex items-center gap-2">
                     <button
-                      onClick={() => onSwitchMode('tv')}
+                      onClick={handleOpenFullscreenWall}
                       className="flex-1 py-2 rounded-xl bg-neutral-900 hover:bg-amber-400 hover:text-black border border-neutral-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" /> Launch Feed
@@ -507,7 +921,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                 Use this URL inside OBS Studio, vMix, or Resolume Arena as a 1920x1080 60FPS browser source:
               </p>
               <div className="p-3 rounded-xl bg-black font-mono text-xs text-amber-300 border border-neutral-800 break-all select-all">
-                {typeof window !== 'undefined' ? `${window.location.origin}/?mode=tv&obs=true` : 'https://singshot.live/display/obs'}
+                {typeof window !== 'undefined' ? `${window.location.origin}/wall?obs=true&event=${event.slug}` : 'https://singshot.live/wall'}
               </div>
             </div>
           </div>
@@ -848,8 +1262,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                   </button>
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(typeof window !== 'undefined' ? `${window.location.origin}/?mode=guest&event=${event.slug}` : '');
-                      alert('Direct guest link copied to clipboard!');
+                      navigator.clipboard?.writeText(typeof window !== 'undefined' ? `${window.location.origin}/?mode=guest&event=${event.slug}` : '').catch(() => {});
+                      showNotice('Direct guest link copied to clipboard.');
                     }}
                     className="w-full py-3 rounded-xl bg-neutral-900 border border-neutral-700 text-white font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer hover:bg-neutral-800"
                   >
@@ -905,8 +1319,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                 <button
                   onClick={() => {
                     const summaryText = `SINGSHOT EVENT SUMMARY - ${event.name}\nVenue: London Karaoke Club Soho\nQR Scans: ${event.metrics.qrScans}\nTotal Submissions: ${event.metrics.totalSubmissions}\nApproved on TV: ${approvedSubmissions.length}\nAudience Cheers: ${event.metrics.totalReactions}\nActive Displays: ${displays.length}\nStar Rounds: ${event.metrics.starRounds}`;
-                    navigator.clipboard.writeText(summaryText);
-                    alert('Event Summary Report copied to clipboard!');
+                    navigator.clipboard?.writeText(summaryText).catch(() => {});
+                    showNotice('Event Summary Report copied to clipboard.');
                   }}
                   className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs uppercase cursor-pointer transition shadow"
                 >
@@ -1108,10 +1522,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSwitchMode }) 
                 <button
                   type="button"
                   onClick={() => {
-                    if (confirm('Reset entire system to Soho nightlife demo data? This will load sample guests, waiting items, and metrics.')) {
-                      store.resetToDemo();
-                      alert('System reset to London Karaoke Club Soho demo data.');
-                    }
+                    store.resetToDemo();
+                    showNotice('System reset to London Karaoke Club Soho demo data.');
                   }}
                   className="px-4 py-2.5 rounded-xl bg-red-950 hover:bg-red-900 border border-red-800/80 text-red-300 font-bold text-xs uppercase flex items-center gap-1.5 cursor-pointer transition"
                 >
